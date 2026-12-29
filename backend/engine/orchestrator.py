@@ -553,8 +553,10 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
 
     # nothing stacks at the price line: two tags in the neighbourhood, the rest lives in the panel
     if price:
+        # tags stack; a break line does not. The cap is for labels only, or the
+        # BOS/CHoCH lines get thrown away to make room for two words.
         near = [d for d in deduped
-                if d.get("kind") in ("label", "level")
+                if d.get("kind") == "label"
                 and d.get("subtype") not in ("entry", "invalidation")
                 and abs(float(d.get("price_from") or 0) - price) <= price * 0.006]
         if len(near) > 2:
