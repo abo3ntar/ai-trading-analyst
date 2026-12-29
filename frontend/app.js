@@ -103,7 +103,7 @@ function buildThemePanel() {
    line naming it. Nothing here changes what the engine decided; it only
    controls how much of it is on screen at a given moment. */
 let reveal = null;
-const REVEAL_STEP_MS = 420;
+const REVEAL_STEP_MS = 480;
 const REVEAL_MAX_STEPS = 22;
 const REVEAL_ORDER = { orderblocks: 1, fvg: 2, structure: 3, liquidity: 4, ranges: 5, sessions: 6, sr: 7, plan: 8 };
 let tip = null;
@@ -590,19 +590,25 @@ function drawOverlay() {
     // the pen: where the analyst's hand is right now
     const cx = Math.max(4, Math.min(tip.x, rightEdge));
     const cy = Math.max(8, Math.min(tip.y, h - 8));
+    const ink = markupInk();
     ctx.beginPath();
-    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
-    ctx.fillStyle = rgba(tip.c, 0.18);
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(ink, 0.12);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
-    ctx.fillStyle = rgba(tip.c, 0.95);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,.85)";
-    ctx.lineWidth = 1.2;
+    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+    ctx.strokeStyle = rgba(ink, 0.55);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(cx + 3, cy - 3);
-    ctx.lineTo(cx + 12, cy - 12);
+    ctx.arc(cx, cy, 4.4, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(ink, 0.95);
+    ctx.fill();
+    ctx.strokeStyle = rgba(ink, 0.8);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx + 5, cy - 5);
+    ctx.lineTo(cx + 16, cy - 16);
     ctx.stroke();
   }
 
