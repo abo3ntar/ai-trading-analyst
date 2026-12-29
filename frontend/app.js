@@ -33,6 +33,119 @@ const state = {
 };
 
 let chart, candleSeries, volumeSeries, overlay, ctx, dpr = 1, redrawQueued = false;
+
+/* ------------------------------------------------------- staged reveal
+   He asked to watch the analysis being drawn, the way a human analyst draws
+   on TradingView: one element at a time, a pen moving to it, one short Arabic
+   line naming it. Nothing here changes what the engine decided; it only
+   controls how much of it is on screen at a given moment. */
+let reveal = null;
+const REVEAL_STEP_MS = 420;
+const REVEAL_MAX_STEPS = 22;
+const REVEAL_ORDER = { orderblocks: 1, fvg: 2, structure: 3, liquidity: 4, ranges: 5, sessions: 6, sr: 7, plan: 8 };
+let tip = null;
+
+function revealStateOf(d) {
+  if (!reveal) return { vis: true, p: 1 };
+  const idx = reveal.indexById.get(d.id);
+  if (idx == null) return { vis: false, p: 0 };
+  if (idx < reveal.i) return { vis: true, p: 1 };
+  if (idx > reveal.i) return { vis: false, p: 0 };
+  return { vis: true, p: reveal.p };
+}
+
+function revealLine(d) {
+  const f = (v) => (v == null ? "—" : Number(v).toFixed(state.analysis ? state.analysis.digits : 2));
+  const range = d.price_from != null && d.price_to != null && d.price_from !== d.price_to
+    ? ` بين ${f(Math.min(d.price_from, d.price_to))} و ${f(Math.max(d.price_from, d.price_to))}`
+    : d.price_from != null ? ` عند ${f(d.price_from)}` : "";
+  const short = {
+    ob: "بلوك أوامر", mitigation: "بلوك تعويضي", breaker: "بريكـر", po: "منطقة اهتمام PO",
+    fvg: "فجوة سعرية", ifvg: "فجوة معكوسة", bsl: "سيولة شرائية فوق", ssl: "سيولة بيعية تحت",
+    sweep: "كنس سيولة", ote: "منطقة الدخول المثالية OTE", equilibrium: "التوازن ٥٠٪",
+    bos: "كسر هيكل BOS", choch: "تغير طابع CHoCH", entry: "منطقة الدخول", stop: "الوقف",
+    tp1: "الهدف الأول", tp2: "الهدف الثاني", support: "دعم", resistance: "مقاومة",
+  }[d.subtype] || d.name_ar || "";
+  return `${short}${range}`;
+}
+
+function clearDrawLog() {
+  const log = $("drawLog");
+  if (!log) return;
+  log.innerHTML = "";
+  log.hidden = true;
+}
+
+function logDrawLine(text, isStart) {
+  const log = $("drawLog");
+  if (!log || !text) return;
+  log.hidden = false;
+  const row = document.createElement("div");
+  row.className = "draw-line" + (isStart ? " start" : "");
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  const body = document.createElement("span");
+  body.textContent = text;
+  row.appendChild(dot);
+  row.appendChild(body);
+  log.appendChild(row);
+  log.scrollTop = log.scrollHeight;
+}
+
+function revealItems(a) {
+  const items = a.drawings.filter((d) =>
+    ["zone", "level", "label"].includes(d.kind) &&
+    !state.hiddenModules.has(d.module) && !state.hiddenDrawings.has(d.id));
+  const price = a.price;
+  const mid = (d) => (d.price_from != null && d.price_to != null ? (d.price_from + d.price_to) / 2 : d.price_from);
+  items.sort((x, y) => {
+    const px = REVEAL_ORDER[x.module] || 9;
+    const py = REVEAL_ORDER[y.module] || 9;
+    if (px !== py) return px - py;
+    return Math.abs(mid(x) - price) - Math.abs(mid(y) - price);
+  });
+  return items.slice(0, REVEAL_MAX_STEPS);
+}
+
+function startReveal(a, onDone) {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  const items = revealItems(a);
+  if (!items.length) return false;
+  const indexById = new Map();
+  items.forEach((d, i) => indexById.set(d.id, i));
+  reveal = { items, indexById, i: 0, p: 0, lastTs: null, onDone };
+  tip = null;
+  clearDrawLog();
+  logDrawLine("ماشي، هبدأ أحلل وأرسم قدامك…", true);
+  logDrawLine(revealLine(items[0]));
+  requestAnimationFrame(revealTick);
+  return true;
+}
+
+function revealTick(ts) {
+  if (!reveal) return;
+  if (reveal.lastTs == null) reveal.lastTs = ts;
+  const dt = Math.min(120, ts - reveal.lastTs);
+  reveal.lastTs = ts;
+  reveal.p += dt / REVEAL_STEP_MS;
+  if (reveal.p >= 1) {
+    reveal.i += 1;
+    reveal.p = 0;
+    if (reveal.i >= reveal.items.length) { finishReveal(); return; }
+    logDrawLine(revealLine(reveal.items[reveal.i]));
+  }
+  scheduleRedraw();
+  requestAnimationFrame(revealTick);
+}
+
+function finishReveal() {
+  if (!reveal) return;
+  const done = reveal.onDone;
+  reveal = null;
+  tip = null;
+  scheduleRedraw();
+  if (done) done();
+}
 let priceLines = [];
 
 const $ = (id) => document.getElementById(id);
@@ -206,6 +319,8 @@ function drawOverlay() {
     .concat(shown.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
 
   zones.forEach((d) => {
+    const rs = revealStateOf(d);
+    if (!rs.vis) return;
     const y1 = yOf(d.price_to);
     const y2 = yOf(d.price_from);
     if (y1 == null || y2 == null) return;
@@ -216,6 +331,10 @@ function drawOverlay() {
     if (x2 <= x1) x2 = extendTo;
     if (x1 > rightEdge) return;
     x1 = Math.max(0, x1);
+    if (rs.p < 1) {
+      x2 = x1 + Math.max(5, (x2 - x1) * rs.p);
+      tip = { x: x2, y: Math.min(y1, y2), c: d.color };
+    }
     const top = Math.min(y1, y2);
     const height = Math.max(2, Math.abs(y2 - y1));
     const isDead = DEAD.includes(d.status);
@@ -243,6 +362,8 @@ function drawOverlay() {
   });
 
   lines.forEach((d) => {
+    const rs = revealStateOf(d);
+    if (!rs.vis) return;
     if (d.kind === "trendline") {
       const x1 = xOf(d.p1.t), y1 = yOf(d.p1.price);
       const x2 = xOf(d.p2.t), y2 = yOf(d.p2.price);
@@ -259,17 +380,26 @@ function drawOverlay() {
     let x1 = xOf(d.t_from);
     if (x1 == null) x1 = 0;
     x1 = Math.max(0, Math.min(x1, rightEdge - 4));
+    // a line with an explicit end stops there (a BOS/CHoCH covers the swing it
+    // broke and the candle that broke it); only reference levels run to the edge
+    let x2 = d.t_to ? xOf(d.t_to) : rightEdge;
+    if (x2 == null) x2 = rightEdge;
+    x2 = Math.max(x1 + 8, Math.min(x2, rightEdge));
+    if (rs.p < 1) {
+      x2 = x1 + Math.max(5, (x2 - x1) * rs.p);
+      tip = { x: x2, y, c: d.color };
+    }
     const dashed = !["active", "confirmed"].includes(d.status);
     ctx.strokeStyle = rgba(d.color, 0.6);
     ctx.lineWidth = 1;
     ctx.setLineDash(dashed ? [5, 4] : []);
-    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(rightEdge, y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
     ctx.setLineDash([]);
     const tag = d.label || shortName(d);
     if (tag) {
       ctx.font = "600 9.5px Cairo, system-ui, sans-serif";
       const tw = ctx.measureText(tag).width + 8;
-      const bx = rightEdge - tw;
+      const bx = Math.max(0, x2 - tw);
       if (free(bx, y - 6.5, tw, 13)) {
         ctx.fillStyle = rgba(d.color, 0.16);
         ctx.strokeStyle = rgba(d.color, 0.5);
@@ -283,6 +413,8 @@ function drawOverlay() {
   });
 
   labels.forEach((d) => {
+    const rs = revealStateOf(d);
+    if (!rs.vis || rs.p < 0.75) return;
     const y = yOf(d.price_from);
     if (y == null) return;
     let x = xOf(d.t_from);
@@ -316,6 +448,26 @@ function drawOverlay() {
       ctx.textAlign = "center";
       ctx.fillText(s.label, x, ty);
     });
+  }
+
+  if (reveal && tip) {
+    // the pen: where the analyst's hand is right now
+    const cx = Math.max(4, Math.min(tip.x, rightEdge));
+    const cy = Math.max(8, Math.min(tip.y, h - 8));
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(tip.c, 0.18);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = rgba(tip.c, 0.95);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.85)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx + 3, cy - 3);
+    ctx.lineTo(cx + 12, cy - 12);
+    ctx.stroke();
   }
 
   if (userShow) drawUserLayer(xOf, yOf, rightEdge);
@@ -662,6 +814,8 @@ function bindEvents() {
     if (!$("symbolPicker").contains(e.target)) closeSymbolMenu();
   });
 
+  const input = $("chatInput");
+  if (input) input.addEventListener("input", () => { if (reveal) finishReveal(); });
   $("composer").onsubmit = (e) => {
     e.preventDefault();
     const value = $("chatInput").value.trim();
@@ -756,6 +910,7 @@ function describeModule(key, showing) {
 
 async function runCommand(text) {
   if (!text || !text.trim()) return;
+  finishReveal();
   addMessage("user", text);
   if (/رسوماتي|رسوماتى/.test(text) && /امسح|شيل|نضف/.test(text)) {
     const before = userDrawings.length;
@@ -801,7 +956,14 @@ async function runCommand(text) {
     if (data.analysis) {
       state.hiddenDrawings = new Set();
       applyAnalysis(data.analysis);
+      const staged = startReveal(data.analysis, () => { addMessage("bot", reply); scrollChat(true); });
+      if (staged) {
+        if (state.voiceOn) speak("ماشي، هبدأ أحلل");
+        if (isPhone()) setTimeout(closeSheet, 700);
+        return;
+      }
     }
+    clearDrawLog();
     addMessage("bot", reply);
     scrollChat(true);
     if (state.voiceOn) speak(reply);

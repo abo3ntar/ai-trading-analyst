@@ -94,6 +94,7 @@ def analyse_structure(candles: List[Candle], k: int = 2, name: str = "internal")
             kind = "CHOCH" if trend == "bearish" else "BOS"
             events.append({
                 "i": i, "t": int(candles[i]["t"]), "level": pending_high["price"],
+                "level_t": int(pending_high["t"]),
                 "type": kind, "direction": "bull", "structure": name,
                 "reason_ar": ("كسر هيكل صاعد: إغلاق فوق قمة سابقة عند %.5f" % pending_high["price"])
                 if kind == "BOS" else ("تغير طابع السوق للصعود: إغلاق فوق قمة سابقة عند %.5f" % pending_high["price"]),
@@ -105,6 +106,7 @@ def analyse_structure(candles: List[Candle], k: int = 2, name: str = "internal")
             kind = "CHOCH" if trend == "bullish" else "BOS"
             events.append({
                 "i": i, "t": int(candles[i]["t"]), "level": pending_low["price"],
+                "level_t": int(pending_low["t"]),
                 "type": kind, "direction": "bear", "structure": name,
                 "reason_ar": ("كسر هيكل هابط: إغلاق تحت قاع سابق عند %.5f" % pending_low["price"])
                 if kind == "BOS" else ("تغير طابع السوق للهبوط: إغلاق تحت قاع سابق عند %.5f" % pending_low["price"]),

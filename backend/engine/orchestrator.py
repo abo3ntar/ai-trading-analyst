@@ -123,7 +123,9 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
                 "direction": ev["direction"],
                 "name_ar": "خط كسر الهيكل" if ev["type"] == "BOS" else "خط تغير الطابع",
                 "name_en": ev["type"], "tf": tf,
-                "t_from": ev["t"], "t_to": None,
+                # a break line covers the swing that was broken and the candle that
+                # broke it, and stops there: it never runs to the right edge
+                "t_from": ev.get("level_t", ev["t"]), "t_to": ev["t"],
                 "price_from": ev["level"], "price_to": ev["level"],
                 "status": "confirmed", "reason_ar": ev["reason_ar"],
                 "color": "#2ecc71" if ev["direction"] == "bull" else "#e74c3c",
@@ -140,6 +142,28 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
     liq = liquidity.detect_liquidity(candles, internal["pivots"], tf)
     add(liq["drawings"], "liquidity")
 
+    # buy-side and sell-side liquidity as levels a trader can see above and below price
+    last_t = int(candles[-1]["t"])
+    extra: List[Dict[str, Any]] = []
+    above, below = liq.get("nearest_above"), liq.get("nearest_below")
+    if above:
+        extra.append({"id": "bsl-%s" % tf, "kind": "level", "module": "liquidity", "subtype": "bsl",
+                      "direction": "bull", "name_ar": "سيولة شرائية فوق السعر", "name_en": "Buy-side liquidity",
+                      "tf": tf, "t_from": int(above["t"]), "t_to": last_t,
+                      "price_from": above["price"], "price_to": above["price"],
+                      "status": "active", "label": "BSL",
+                      "reason_ar": "أقرب قمة فيها سيولة فوق السعر عند %.5f - هدف طبيعي للحركة الصاعدة" % above["price"],
+                      "color": "#3498db"})
+    if below:
+        extra.append({"id": "ssl-%s" % tf, "kind": "level", "module": "liquidity", "subtype": "ssl",
+                      "direction": "bear", "name_ar": "سيولة بيعية تحت السعر", "name_en": "Sell-side liquidity",
+                      "tf": tf, "t_from": int(below["t"]), "t_to": last_t,
+                      "price_from": below["price"], "price_to": below["price"],
+                      "status": "active", "label": "SSL",
+                      "reason_ar": "أقرب قاع فيه سيولة تحت السعر عند %.5f - هدف طبيعي للحركة الهابطة" % below["price"],
+                      "color": "#e67e22"})
+    add(extra, "liquidity")
+
     pd = levels.premium_discount(external, price, tf)
     add(pd["drawings"], "ranges")
 
@@ -147,6 +171,17 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
     weekly = data.get("1wk") or []
     ses = levels.previous_extremes(daily, weekly, tf) + levels.session_levels(candles, tf)
     add(ses, "sessions")
+
+    live_obs = [d for d in ob if d.get("status") in ("active", "mitigated")]
+    if live_obs:
+        poi = min(live_obs, key=lambda d: abs((d["price_from"] + d["price_to"]) / 2 - price))
+        mid = (poi["price_from"] + poi["price_to"]) / 2
+        add([{"id": "po-%s" % tf, "kind": "level", "module": "orderblocks", "subtype": "po",
+              "direction": poi["direction"], "name_ar": "منطقة الاهتمام PO", "name_en": "Point of interest",
+              "tf": tf, "t_from": poi["t_from"], "t_to": last_t,
+              "price_from": mid, "price_to": mid, "status": "active", "label": "PO",
+              "reason_ar": "منتصف أقرب بلوك أوامر حي للسعر (%.5f - %.5f) - أول منطقة يرتد منها أو يكسرها" % (poi["price_from"], poi["price_to"]),
+              "color": "#9b59b6"}], "orderblocks")
 
     sr_levels = sr.support_resistance(internal["pivots"], price, tf, tol)
     tl = sr.trendlines(candles, internal["pivots"], tf) + sr.channel(candles, internal["pivots"], tf)
@@ -184,6 +219,8 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 
     nearest_above = liq["nearest_above"]
     nearest_below = liq["nearest_below"]
+
+    drawings = _finalize(drawings, price, last_t)
 
     result = {
         "symbol": symbol,
@@ -232,6 +269,41 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         result["drawings"].extend(plan["drawings"])
         result["counts"]["plan"] = len(plan["drawings"])
     return result
+
+
+DEAD = ("invalidated", "filled", "inverted")
+
+
+def _finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[Dict[str, Any]]:
+    """Close every zone at the bar that killed it and keep only what matters.
+
+    A chart with eight order blocks and eight gaps is as unreadable as an empty
+    one, so each of those modules keeps the three live zones closest to price
+    plus the two newest dead ones, and every box stops at the current bar
+    instead of running off the right edge.
+    """
+    for d in drawings:
+        if d.get("kind") == "zone" and not d.get("t_to"):
+            d["t_to"] = d.get("invalidated_at") or d.get("filled_at") or last_t
+        elif d.get("kind") == "level" and not d.get("t_to"):
+            d["t_to"] = last_t
+
+    keep: List[Dict[str, Any]] = []
+    buckets: Dict[str, List[Dict[str, Any]]] = {}
+    for d in drawings:
+        if d.get("kind") == "zone" and d.get("module") in ("orderblocks", "fvg", "liquidity"):
+            buckets.setdefault(d.get("module", ""), []).append(d)
+        else:
+            keep.append(d)
+    for _, items in buckets.items():
+        live = [d for d in items if d.get("status") not in DEAD]
+        dead = [d for d in items if d.get("status") in DEAD]
+        live.sort(key=lambda d: abs((d["price_from"] + d["price_to"]) / 2 - price))
+        dead.sort(key=lambda d: d.get("t_from") or 0, reverse=True)
+        keep.extend(live[:3])
+        keep.extend(dead[:2])
+    keep.sort(key=lambda d: (d.get("t_from") or 0))
+    return keep
 
 
 def _mtf_note(b: Dict[str, Any]) -> str:

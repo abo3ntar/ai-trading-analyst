@@ -428,3 +428,13 @@ button { font-family: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #1d2634; border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* the analyst drawing out loud, one short line per stroke */
+.draw-log { display: flex; flex-direction: column; gap: 4px; padding: 8px 11px 4px; overflow-y: auto; max-height: 34vh; }
+.draw-log[hidden] { display: none; }
+.draw-line { font-size: 12px; line-height: 1.55; color: var(--muted); display: flex; gap: 6px; align-items: baseline; animation: drawline .22s ease-out; }
+.draw-line b { color: var(--text); font-weight: 700; }
+.draw-line .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; margin-top: 5px; }
+.draw-line.start { color: var(--accent); font-weight: 700; }
+@keyframes drawline { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .draw-line { animation: none; } }
