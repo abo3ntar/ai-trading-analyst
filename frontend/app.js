@@ -580,7 +580,8 @@ function drawOverlay() {
     a.structure.swings.slice(-10).forEach((s) => {
       if (!s.label || s.label.length > 2) return;
       const x = xOf(s.t), y = yOf(s.price);
-      if (x == null || y == null || x > rightEdge) return;
+      // a swing that scrolled off the left edge must not leave a half letter behind
+      if (x == null || y == null || x > rightEdge || x < 8) return;
       const isHigh = s.kind === "high";
       const ty = isHigh ? y - 5 : y + 10;
       if (!free(x - 7, ty - 8, 14, 10)) return;
