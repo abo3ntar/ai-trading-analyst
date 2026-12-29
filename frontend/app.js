@@ -302,6 +302,7 @@ function initChart() {
     layout: {
       background: { type: "solid", color: "transparent" },
       textColor: "#8b96a9",
+      attributionLogo: false,   // his chart has no watermark in the corner
       fontFamily: "Cairo, Tajawal, Segoe UI, system-ui, sans-serif",
       fontSize: 11,
     },
@@ -551,8 +552,8 @@ function drawOverlay() {
       if ([x1, y1, x2, y2].some((v) => v == null) || x2 === x1) return;
       const slope = (y2 - y1) / (x2 - x1);
       const yEnd = y2 + slope * (rightEdge - x2);
-      ctx.strokeStyle = rgba(d.color, 0.8);
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = rgba(markupColor(d), 0.55);
+      ctx.lineWidth = 1.1;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(rightEdge, yEnd); ctx.stroke();
       return;
     }
