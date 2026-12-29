@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from .backtest import engine as backtest_engine
 from .backtest import store as journal
 from .data import provider, symbols
-from .engine import commands, intent_llm, narrator, orchestrator
+from .engine import commands, intent_llm, narrator, orchestrator, strategies
 
 APP_VERSION = "0.1.0"
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend")
@@ -327,6 +327,29 @@ def chat(body: ChatIn) -> Any:
     target_symbol = symbols.get(parsed["symbol"])
     tf = parsed["tf"]
 
+    # which strategy did he name? The model may name one; his own words are the
+    # fallback. A name we do not have is answered honestly, never swapped.
+    named = strategies.detect(body.message)
+    asked = (parsed.get("strategy") or "").strip()
+    if asked:
+        res = strategies.resolve(asked)
+        if res["known"]:
+            named = res["strategy"]
+        elif not named:
+            return {"reply_ar": strategies.unknown_reply(res), "intent": "strategy_unknown",
+                    "strategy": None, "strategy_known": False, "symbol": target_symbol["symbol"],
+                    "tf": tf, "action": {"type": "none", "symbol": target_symbol["symbol"], "tf": tf}}
+    if not named:
+        unknown = strategies.detect_unknown(body.message)
+        if unknown:
+            res = strategies.resolve(unknown)
+            return {"reply_ar": strategies.unknown_reply(res), "intent": "strategy_unknown",
+                    "strategy": None, "strategy_known": False, "symbol": target_symbol["symbol"],
+                    "tf": tf, "action": {"type": "none", "symbol": target_symbol["symbol"], "tf": tf}}
+    if named:
+        parsed["strategy"] = named["key"]
+        parsed["modules"] = list(dict.fromkeys((parsed.get("modules") or []) + named["modules"]))
+
     if parsed["intent"] == "empty":
         return {"reply_ar": "اكتب أو قول طلبك: «حلل الذهب»، «قارن الفريمات»، «امسح الرسومات».",
                 "intent": "empty", "symbol": inst["symbol"], "tf": tf}
@@ -395,6 +418,8 @@ def chat(body: ChatIn) -> Any:
     result["warnings"] = warnings + result.get("warnings", [])
     result["label_ar"] = target_symbol["label_ar"]
     result["source"] = source
+    result["strategy"] = (named or {}).get("key")
+    result["strategy_ar"] = (named or {}).get("name_ar")
 
     intent = parsed["intent"]
     if intent == "signal":
