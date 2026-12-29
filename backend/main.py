@@ -1,0 +1,208 @@
+"""FastAPI application: data, analysis, chat, backtest, paper trading, UI."""
+from __future__ import annotations
+
+import os
+import traceback
+from typing import Any, Dict, List, Optional
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .backtest import engine as backtest_engine
+from .backtest import store as journal
+from .data import provider, symbols
+from .engine import commands, narrator, orchestrator
+
+APP_VERSION = "0.1.0"
+FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend")
+
+app = FastAPI(title="AI Trading Analyst", version=APP_VERSION,
+              description="محلل تداول بالعربي: شارت حقيقي + محرك ICT/SMC + مساعد صوتي")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    journal.init()
+
+
+def _err(message: str, status: int = 502) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": True, "message_ar": message})
+
+
+@app.get("/api/health")
+def health() -> Dict[str, Any]:
+    return {"ok": True, "version": APP_VERSION, "provider": "Yahoo Finance",
+            "demo_fallback": True, "modules": orchestrator.MODULES}
+
+
+@app.get("/api/instruments")
+def instruments() -> Dict[str, Any]:
+    return {"instruments": symbols.INSTRUMENTS,
+            "timeframes": [{"tf": k, "ar": v} for k, v in
+                           [("1m", "١ دقيقة"), ("5m", "٥ دقايق"), ("15m", "١٥ دقيقة"), ("30m", "٣٠ دقيقة"),
+                            ("1h", "ساعة"), ("4h", "٤ ساعات"), ("1d", "يومي"), ("1wk", "أسبوعي")]]}
+
+
+@app.get("/api/candles")
+def candles(symbol: str = Query("XAUUSD"), tf: str = Query("15m"), limit: int = Query(600, le=3000)):
+    inst = symbols.get(symbol)
+    try:
+        got = provider.fetch(inst["symbol"], tf)
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc))
+    data = got["candles"][-limit:]
+    last = data[-1] if data else None
+    prev = data[-2] if len(data) > 1 else None
+    change = (last["c"] - prev["c"]) / prev["c"] * 100 if last and prev and prev["c"] else None
+    return {"symbol": inst["symbol"], "name_ar": inst["name_ar"], "tf": tf,
+            "candles": data, "source": got["source"], "digits": inst["digits"],
+            "price": last["c"] if last else None, "change_pct": change}
+
+
+@app.get("/api/analyze")
+def analyze(symbol: str = Query("XAUUSD"), tf: str = Query("15m"),
+            modules: Optional[str] = Query(None, description="comma separated module keys"),
+            allow_demo: bool = Query(True)):
+    inst = symbols.get(symbol)
+    enabled = [m.strip() for m in modules.split(",") if m.strip()] if modules else None
+    try:
+        data, source, warnings = provider.fetch_bundle(inst["symbol"], tf, orchestrator.MTF_FRAMES,
+                                                       allow_demo=allow_demo)
+        result = orchestrator.analyze(inst["symbol"], inst["name_ar"], tf, data, source,
+                                      enabled_modules=enabled)
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        return _err(str(exc))
+    result["warnings"] = warnings + result.get("warnings", [])
+    result["summary_ar"] = narrator.summary(result)
+    result["mtf_text_ar"] = narrator.mtf_text(result)
+    result["label_ar"] = inst["label_ar"]
+    result["source"] = source
+    return result
+
+
+class ChatIn(BaseModel):
+    message: str
+    symbol: str = "XAUUSD"
+    tf: str = "15m"
+
+
+@app.post("/api/chat")
+def chat(body: ChatIn) -> Any:
+    inst = symbols.get(body.symbol)
+    parsed = commands.parse(body.message, inst["symbol"], body.tf)
+    target_symbol = symbols.get(parsed["symbol"])
+    tf = parsed["tf"]
+
+    if parsed["intent"] == "empty":
+        return {"reply_ar": "اكتب أو قول طلبك: «حلل الذهب»، «قارن الفريمات»، «امسح الرسومات».",
+                "intent": "empty", "symbol": inst["symbol"], "tf": tf}
+
+    if parsed["intent"] == "clear":
+        return {"reply_ar": parsed["reply_ar"], "intent": "clear", "symbol": inst["symbol"],
+                "tf": tf, "action": {"type": "clear"}}
+
+    try:
+        data, source, warnings = provider.fetch_bundle(target_symbol["symbol"], tf, orchestrator.MTF_FRAMES)
+        result = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], tf, data, source)
+    except Exception as exc:  # noqa: BLE001
+        traceback.print_exc()
+        return _err("مش قادر أجيب بيانات %s دلوقتي: %s" % (target_symbol["name_ar"], exc))
+
+    result["warnings"] = warnings + result.get("warnings", [])
+    result["label_ar"] = target_symbol["label_ar"]
+    result["source"] = source
+
+    intent = parsed["intent"]
+    if intent == "compare":
+        reply = narrator.mtf_text(result)
+    elif intent == "explain":
+        reply = narrator.explain_drawing(result, parsed["drawing_id"]) if parsed.get("drawing_id") else narrator.explain_all(result)
+    elif intent == "show_module":
+        reply = narrator.zones_text(result, parsed["module"] or "orderblocks")
+    else:
+        reply = narrator.summary(result)
+
+    result["summary_ar"] = reply
+    return {
+        "reply_ar": reply,
+        "intent": intent,
+        "symbol": target_symbol["symbol"],
+        "tf": tf,
+        "module": parsed.get("module"),
+        "analysis": result,
+        "action": {"type": "render", "symbol": target_symbol["symbol"], "tf": tf},
+    }
+
+
+class BacktestIn(BaseModel):
+    symbol: str = "XAUUSD"
+    tf: str = "15m"
+    rr: float = 2.0
+    entry_window: int = 20
+    spread: float = 0.0
+
+
+@app.post("/api/backtest")
+def backtest(body: BacktestIn) -> Any:
+    inst = symbols.get(body.symbol)
+    try:
+        got = provider.fetch(inst["symbol"], body.tf)
+        result = backtest_engine.run(got["candles"], body.tf, rr=body.rr,
+                                     entry_window=body.entry_window, spread=body.spread)
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc))
+    result["symbol"] = inst["symbol"]
+    result["source"] = got["source"]
+    return result
+
+
+class TradeIn(BaseModel):
+    symbol: str = "XAUUSD"
+    tf: str = "15m"
+    direction: str = "buy"
+    entry: float
+    stop: float
+    target: float
+    lots: float = 0.01
+    note: str = ""
+
+
+class CloseIn(BaseModel):
+    id: int
+    exit_price: float
+
+
+@app.get("/api/paper/trades")
+def paper_trades() -> Dict[str, Any]:
+    return {"trades": journal.list_trades(), "stats": journal.stats()}
+
+
+@app.post("/api/paper/open")
+def paper_open(body: TradeIn) -> Any:
+    try:
+        return {"trade": journal.open_trade(body.symbol, body.tf, body.direction, body.entry,
+                                            body.stop, body.target, body.lots, body.note)}
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc), 400)
+
+
+@app.post("/api/paper/close")
+def paper_close(body: CloseIn) -> Any:
+    try:
+        return {"trade": journal.close_trade(body.id, body.exit_price)}
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc), 400)
+
+
+if os.path.isdir(FRONTEND_DIR):
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

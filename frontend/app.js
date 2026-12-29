@@ -1,0 +1,698 @@
+/* AI Trading Analyst - front end
+   Chart: TradingView Lightweight Charts (local build)
+   Drawings: canvas overlay mapped through the chart's own time/price scales,
+   so every rectangle and level comes from the engine JSON, not from guesses. */
+
+const TFS = [
+  ["1m", "١د"], ["5m", "٥د"], ["15m", "١٥د"], ["30m", "٣٠د"],
+  ["1h", "ساعة"], ["4h", "٤س"], ["1d", "يومي"], ["1wk", "أسبوعي"],
+];
+
+const MODULES = [
+  ["structure", "الهيكل", "#2ecc71"],
+  ["orderblocks", "بلوكات", "#1f9d55"],
+  ["fvg", "فجوات", "#2e86de"],
+  ["liquidity", "سيولة", "#e74c3c"],
+  ["ranges", "بريميوم", "#f39c12"],
+  ["sessions", "جلسات", "#af7ac5"],
+  ["sr", "دعم/مقاومة", "#e67e22"],
+  ["indicators", "متوسطات", "#7f8c8d"],
+];
+
+const state = {
+  symbol: "XAUUSD",
+  tf: "15m",
+  instruments: [],
+  analysis: null,
+  hiddenModules: new Set(),
+  hiddenDrawings: new Set(),
+  voiceOn: true,
+  busy: false,
+  lastAnalysisAt: 0,
+};
+
+let chart, candleSeries, volumeSeries, overlay, ctx, dpr = 1, redrawQueued = false;
+let priceLines = [];
+
+const $ = (id) => document.getElementById(id);
+
+/* ------------------------------------------------------------------ boot */
+async function boot() {
+  buildTfRow();
+  buildLayerChips();
+  buildSuggestions();
+  bindEvents();
+  initChart();
+  registerServiceWorker();
+  try {
+    const res = await fetch("/api/instruments");
+    const data = await res.json();
+    state.instruments = data.instruments || [];
+  } catch (e) {
+    state.instruments = [{ symbol: "XAUUSD", name_ar: "الذهب", name_en: "Gold", kind: "metal" }];
+  }
+  renderSymbolMenu("");
+  addMessage("bot", "أهلاً. أنا محلل الشارت بتاعك. الشارت شغال على بيانات سوق حقيقية، ولو المصدر وقع هقولك.\nاسألني: «حلل الذهب»، «قارن الفريمات»، «اعرض الفجوات»، «امسح الرسومات».");
+  loadAnalysis();
+}
+
+/* ------------------------------------------------------------------ chart */
+function initChart() {
+  const host = $("chartHost");
+  chart = LightweightCharts.createChart($("chart"), {
+    layout: {
+      background: { type: "solid", color: "transparent" },
+      textColor: "#8b96a9",
+      fontFamily: "Cairo, Tajawal, Segoe UI, system-ui, sans-serif",
+      fontSize: 11,
+    },
+    grid: {
+      vertLines: { color: "rgba(30, 38, 53, .55)" },
+      horzLines: { color: "rgba(30, 38, 53, .55)" },
+    },
+    rightPriceScale: { borderColor: "rgba(30,38,53,.9)", scaleMargins: { top: 0.08, bottom: 0.22 } },
+    timeScale: { borderColor: "rgba(30,38,53,.9)", timeVisible: true, secondsVisible: false, rightOffset: 6 },
+    crosshair: {
+      mode: LightweightCharts.CrosshairMode.Normal,
+      vertLine: { color: "rgba(120,150,200,.45)", width: 1, style: 2, labelBackgroundColor: "#1c2637" },
+      horzLine: { color: "rgba(120,150,200,.45)", width: 1, style: 2, labelBackgroundColor: "#1c2637" },
+    },
+    handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+    handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+    autoSize: false,
+  });
+
+  candleSeries = chart.addCandlestickSeries({
+    upColor: "#22ab74", downColor: "#e8564f",
+    borderUpColor: "#22ab74", borderDownColor: "#e8564f",
+    wickUpColor: "rgba(34,171,116,.85)", wickDownColor: "rgba(232,86,79,.85)",
+    priceLineVisible: true, priceLineColor: "rgba(120,150,200,.5)", lastValueVisible: true,
+  });
+
+  volumeSeries = chart.addHistogramSeries({
+    priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false,
+  });
+  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false });
+
+  overlay = $("overlay");
+  ctx = overlay.getContext("2d");
+
+  const resize = () => {
+    const rect = host.getBoundingClientRect();
+    dpr = window.devicePixelRatio || 1;
+    overlay.width = Math.max(1, Math.floor(rect.width * dpr));
+    overlay.height = Math.max(1, Math.floor(rect.height * dpr));
+    overlay.style.width = rect.width + "px";
+    overlay.style.height = rect.height + "px";
+    chart.applyOptions({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
+    scheduleRedraw();
+  };
+  new ResizeObserver(resize).observe(host);
+  resize();
+
+  chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleRedraw);
+  chart.subscribeCrosshairMove(onCrosshair);
+  window.addEventListener("resize", resize);
+}
+
+function scheduleRedraw() {
+  if (redrawQueued) return;
+  redrawQueued = true;
+  requestAnimationFrame(() => { redrawQueued = false; drawOverlay(); });
+}
+
+function onCrosshair(param) {
+  const legend = $("chartLegend");
+  if (!state.analysis) return;
+  if (!param || !param.time || !param.seriesData || !param.seriesData.get(candleSeries)) {
+    legend.innerHTML = legendHtml(state.analysis.candles[state.analysis.candles.length - 1]);
+    return;
+  }
+  const bar = param.seriesData.get(candleSeries);
+  legend.innerHTML = legendHtml({
+    o: bar.open, h: bar.high, l: bar.low, c: bar.close, t: param.time,
+  });
+}
+
+function legendHtml(c) {
+  if (!c) return "";
+  const d = state.analysis ? state.analysis.digits : 2;
+  const up = c.c >= c.o;
+  const col = up ? "#22ab74" : "#e8564f";
+  const f = (v) => Number(v).toFixed(d);
+  return `<span>O <b style="color:${col}">${f(c.o)}</b></span>
+          <span>H <b style="color:${col}">${f(c.h)}</b></span>
+          <span>L <b style="color:${col}">${f(c.l)}</b></span>
+          <span>C <b style="color:${col}">${f(c.c)}</b></span>`;
+}
+
+/* --------------------------------------------------------------- drawings */
+function drawOverlay() {
+  if (!ctx || !state.analysis) return;
+  const w = overlay.width / dpr;
+  const h = overlay.height / dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const a = state.analysis;
+  const timeScale = chart.timeScale();
+  const lastT = a.candles.length ? a.candles[a.candles.length - 1].t : null;
+
+  let axisW = 62;
+  try { axisW = chart.priceScale("right").width() || 62; } catch (e) { axisW = 62; }
+  const rightEdge = Math.max(40, w - axisW - 2);
+
+  const xOf = (t) => {
+    if (t == null) return null;
+    const x = timeScale.timeToCoordinate(t);
+    return x == null ? null : x;
+  };
+  const yOf = (p) => candleSeries.priceToCoordinate(p);
+
+  const lastX = xOf(lastT);
+  const extendTo = Math.min(rightEdge, (lastX == null ? rightEdge : lastX) + 70);
+
+  // label collision boxes, so the right side of the chart stays readable
+  const boxes = [];
+  const free = (x, y, tw, th) => {
+    for (const b of boxes) {
+      if (x < b.x + b.w + 2 && x + tw + 2 > b.x && y < b.y + b.h + 1 && y + th + 1 > b.y) return false;
+    }
+    boxes.push({ x, y, w: tw, h: th });
+    return true;
+  };
+
+  const DEAD = ["invalidated", "filled", "inverted"];
+  const visible = a.drawings.filter((d) => !state.hiddenModules.has(d.module) && !state.hiddenDrawings.has(d.id));
+  // old, dead zones are noise on the live chart; they stay in the API for the panel
+  const live = visible.filter((d) => !DEAD.includes(d.status));
+  const zones = live.filter((d) => d.kind === "zone");
+  const lines = live.filter((d) => d.kind === "level" || d.kind === "trendline");
+  const labels = live.filter((d) => d.kind === "label" && d.subtype !== "sweep").slice(-3)
+    .concat(live.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
+
+  zones.forEach((d) => {
+    const y1 = yOf(d.price_to);
+    const y2 = yOf(d.price_from);
+    if (y1 == null || y2 == null) return;
+    let x1 = xOf(d.t_from);
+    if (x1 == null) x1 = 0;
+    let x2 = d.t_to ? xOf(d.t_to) : extendTo;
+    if (x2 == null) x2 = extendTo;
+    if (x2 <= x1) x2 = extendTo;
+    if (x1 > rightEdge) return;
+    x1 = Math.max(0, x1);
+    const top = Math.min(y1, y2);
+    const height = Math.max(2, Math.abs(y2 - y1));
+    const faded = d.status === "mitigated" || d.status === "partial";
+    const soft = d.module === "sessions" ? 0.5 : 1;
+    ctx.fillStyle = rgba(d.color, (faded ? 0.05 : 0.12) * soft);
+    ctx.strokeStyle = rgba(d.color, (faded ? 0.26 : 0.6) * soft);
+    ctx.lineWidth = 1;
+    ctx.setLineDash(["active", "confirmed", "partial"].includes(d.status) ? [] : [4, 3]);
+    roundRect(ctx, x1, top, Math.max(3, x2 - x1), height, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const tag = shortName(d);
+    if (height >= 11 && x2 - x1 >= 40 && tag) {
+      ctx.font = "600 9.5px Cairo, system-ui, sans-serif";
+      const tw = ctx.measureText(tag).width + 6;
+      const ty = top + 1;
+      if (free(x1 + 2, ty, tw, 12)) {
+        ctx.fillStyle = rgba(d.color, 0.9);
+        ctx.textAlign = "left";
+        ctx.fillText(tag, x1 + 5, ty + 9);
+      }
+    }
+  });
+
+  lines.forEach((d) => {
+    if (d.kind === "trendline") {
+      const x1 = xOf(d.p1.t), y1 = yOf(d.p1.price);
+      const x2 = xOf(d.p2.t), y2 = yOf(d.p2.price);
+      if ([x1, y1, x2, y2].some((v) => v == null) || x2 === x1) return;
+      const slope = (y2 - y1) / (x2 - x1);
+      const yEnd = y2 + slope * (rightEdge - x2);
+      ctx.strokeStyle = rgba(d.color, 0.8);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(rightEdge, yEnd); ctx.stroke();
+      return;
+    }
+    const y = yOf(d.price_from);
+    if (y == null || y < 0 || y > h) return;
+    let x1 = xOf(d.t_from);
+    if (x1 == null) x1 = 0;
+    x1 = Math.max(0, Math.min(x1, rightEdge - 4));
+    const dashed = !["active", "confirmed"].includes(d.status);
+    ctx.strokeStyle = rgba(d.color, 0.6);
+    ctx.lineWidth = 1;
+    ctx.setLineDash(dashed ? [5, 4] : []);
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(rightEdge, y); ctx.stroke();
+    ctx.setLineDash([]);
+    const tag = d.label || shortName(d);
+    if (tag) {
+      ctx.font = "600 9.5px Cairo, system-ui, sans-serif";
+      const tw = ctx.measureText(tag).width + 8;
+      const bx = rightEdge - tw;
+      if (free(bx, y - 6.5, tw, 13)) {
+        ctx.fillStyle = rgba(d.color, 0.16);
+        ctx.strokeStyle = rgba(d.color, 0.5);
+        roundRect(ctx, bx, y - 6.5, tw, 13, 4);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = rgba(d.color, 0.95);
+        ctx.textAlign = "center";
+        ctx.fillText(tag, bx + tw / 2, y + 3);
+      }
+    }
+  });
+
+  labels.forEach((d) => {
+    const y = yOf(d.price_from);
+    if (y == null) return;
+    let x = xOf(d.t_from);
+    if (x == null) x = rightEdge - 60;
+    const text = d.label || shortName(d);
+    if (!text) return;
+    ctx.font = "700 9.5px Cairo, system-ui, sans-serif";
+    const tw = ctx.measureText(text).width + 9;
+    const up = d.direction === "bull";
+    const bx = Math.max(0, Math.min(x - tw / 2, rightEdge - tw));
+    const by = up ? y - 17 : y + 4;
+    if (!free(bx, by, tw, 13)) return;
+    ctx.fillStyle = rgba(d.color, 0.92);
+    roundRect(ctx, bx, by, tw, 13, 4);
+    ctx.fill();
+    ctx.fillStyle = "#06121a";
+    ctx.textAlign = "center";
+    ctx.fillText(text, bx + tw / 2, by + 9.5);
+  });
+
+  if (!state.hiddenModules.has("structure") && a.structure && a.structure.swings) {
+    ctx.font = "600 9px Cairo, system-ui, sans-serif";
+    a.structure.swings.slice(-10).forEach((s) => {
+      if (!s.label || s.label.length > 2) return;
+      const x = xOf(s.t), y = yOf(s.price);
+      if (x == null || y == null || x > rightEdge) return;
+      const isHigh = s.kind === "high";
+      const ty = isHigh ? y - 5 : y + 10;
+      if (!free(x - 7, ty - 8, 14, 10)) return;
+      ctx.fillStyle = isHigh ? "rgba(232,86,79,.85)" : "rgba(34,171,116,.85)";
+      ctx.textAlign = "center";
+      ctx.fillText(s.label, x, ty);
+    });
+  }
+
+  priceLines.forEach((pl) => { try { candleSeries.removePriceLine(pl); } catch (e) {} });
+  priceLines = [];
+  const keyLevels = visible.filter((d) => d.kind === "level" && ["pdh", "pdl", "pwh", "pwl", "equilibrium"].includes(d.subtype));
+  const usedPrices = [];
+  keyLevels.slice(0, 4).forEach((d) => {
+    if (usedPrices.some((p) => Math.abs(p - d.price_from) < 1e-9)) return;
+    usedPrices.push(d.price_from);
+    const line = candleSeries.createPriceLine({
+      price: d.price_from, color: rgba(d.color, 0.5), lineWidth: 1, lineStyle: 3,
+      axisLabelVisible: true, title: d.label || "",
+    });
+    priceLines.push(line);
+  });
+}
+
+function shortName(d) {
+  const map = {
+    ob: "OB", mitigation: "MB", breaker: "BRK", fvg: "FVG", ifvg: "IFVG",
+    bsl: "BSL", ssl: "SSL", eqh: "EQH", eql: "EQL", sweep: "SWEEP",
+    ote: "OTE", equilibrium: "EQ", support: "دعم", resistance: "مقاومة",
+  };
+  if (d.label) return d.label;
+  if (map[d.subtype]) return map[d.subtype];
+  return d.name_en ? d.name_en.split(" ")[0].toUpperCase() : "";
+}
+
+function rgba(hex, alpha) {
+  if (!hex) return `rgba(120,150,200,${alpha})`;
+  const h = hex.replace("#", "");
+  const v = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  const n = parseInt(v, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
+function roundRect(c, x, y, w, h, r) {
+  const rr = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  c.beginPath();
+  c.moveTo(x + rr, y);
+  c.arcTo(x + w, y, x + w, y + h, rr);
+  c.arcTo(x + w, y + h, x, y + h, rr);
+  c.arcTo(x, y + h, x, y, rr);
+  c.arcTo(x, y, x + w, y, rr);
+  c.closePath();
+}
+
+/* ------------------------------------------------------------------- data */
+async function loadAnalysis(opts = {}) {
+  if (state.busy) return;
+  state.busy = true;
+  setLoading(true, opts.loadingText || "بحلل الشارت…");
+  try {
+    const url = `/api/analyze?symbol=${encodeURIComponent(state.symbol)}&tf=${encodeURIComponent(state.tf)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.message_ar || "فشل التحليل");
+    applyAnalysis(data);
+    if (opts.speak && state.voiceOn && data.summary_ar) speak(data.summary_ar);
+  } catch (err) {
+    addMessage("sys", "مش قادر أجيب البيانات دلوقتي: " + err.message);
+    showBanner("تعذر تحميل بيانات السوق. جرّب تحديث الصفحة أو غيّر الفريم.", true);
+  } finally {
+    state.busy = false;
+    setLoading(false);
+  }
+}
+
+function applyAnalysis(a) {
+  state.analysis = a;
+  state.lastAnalysisAt = Date.now();
+  const candles = a.candles.map((c) => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c }));
+  candleSeries.setData(candles);
+  const hasVolume = a.candles.some((c) => (c.v || 0) > 0);
+  if (hasVolume) {
+    volumeSeries.setData(a.candles.map((c) => ({
+      time: c.t, value: c.v,
+      color: c.c >= c.o ? "rgba(34,171,116,.35)" : "rgba(232,86,79,.35)",
+    })));
+  } else {
+    volumeSeries.setData([]);
+  }
+  candleSeries.setMarkers([]);
+  chart.timeScale().fitContent();
+  renderQuote(a);
+  renderMtf(a);
+  renderSource(a.source);
+  renderSymbolMenu($("symSearch") ? $("symSearch").value : "");
+  updateTfRow();
+  $("symName").textContent = a.display_ar;
+  $("symCode").textContent = a.symbol;
+  $("chartLegend").innerHTML = legendHtml(a.candles[a.candles.length - 1]);
+  scheduleRedraw();
+}
+
+function renderQuote(a) {
+  const d = a.digits;
+  $("price").textContent = Number(a.price).toFixed(d);
+  const prev = a.candles.length > 1 ? a.candles[a.candles.length - 2].c : a.price;
+  const pct = prev ? ((a.price - prev) / prev) * 100 : 0;
+  const el = $("change");
+  el.textContent = (pct >= 0 ? "+" : "") + pct.toFixed(2) + "%";
+  el.className = "chg " + (pct >= 0 ? "up" : "down");
+}
+
+function renderMtf(a) {
+  const bar = $("mtfBar");
+  bar.innerHTML = "";
+  (a.mtf || []).forEach((row) => {
+    const el = document.createElement("div");
+    el.className = "mtf-chip " + (row.bias || "unknown");
+    el.innerHTML = `<span class="t">${row.tf_ar}</span><span class="v">${row.bias_ar}</span>`;
+    el.title = row.note || "";
+    bar.appendChild(el);
+  });
+}
+
+function renderSource(src) {
+  const pill = $("sourcePill");
+  const text = $("sourceText");
+  pill.className = "status-pill " + (src.kind === "live" ? "live" : src.kind === "demo" ? "demo" : "stale");
+  const when = src.as_of ? new Date(src.as_of * 1000).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }) : "—";
+  text.textContent = src.kind === "live" ? "بيانات حقيقية" : src.kind === "demo" ? "بيانات تجريبية" : "آخر تحديث " + when;
+  pill.title = src.note || "";
+  if (src.kind === "live") {
+    showBanner(null);
+  } else {
+    const short = src.kind === "demo"
+      ? "بيانات تجريبية - مش أسعار سوق حقيقية"
+      : `بيانات محفوظة من آخر تحديث ناجح (${when}) - المصدر مش راد دلوقتي`;
+    showBanner(short + (src.kind === "demo" && src.note ? "" : ""), src.kind === "demo");
+  }
+}
+
+function showBanner(text, demo) {
+  const el = $("sourceBanner");
+  if (!text) { el.hidden = true; return; }
+  el.hidden = false;
+  el.textContent = text;
+  el.className = "source-banner" + (demo ? " demo" : "");
+}
+
+function setLoading(on, text) {
+  const el = $("loading");
+  el.hidden = !on;
+  if (text) $("loadingText").textContent = text;
+}
+
+/* --------------------------------------------------------------------- UI */
+function buildTfRow() {
+  const row = $("tfRow");
+  row.innerHTML = "";
+  TFS.forEach(([tf, label]) => {
+    const b = document.createElement("button");
+    b.className = "tf-btn" + (tf === state.tf ? " active" : "");
+    b.dataset.tf = tf;
+    b.textContent = label;
+    b.onclick = () => { state.tf = tf; updateTfRow(); loadAnalysis(); };
+    row.appendChild(b);
+  });
+}
+
+function updateTfRow() {
+  [...$("tfRow").children].forEach((b) => b.classList.toggle("active", b.dataset.tf === state.tf));
+}
+
+function buildLayerChips() {
+  const wrap = $("layerButtons");
+  wrap.innerHTML = "";
+  MODULES.forEach(([key, label, color]) => {
+    const b = document.createElement("button");
+    b.className = "layer-chip on";
+    b.dataset.module = key;
+    b.innerHTML = `<span class="swatch" style="background:${color}"></span>${label}`;
+    b.onclick = () => {
+      if (state.hiddenModules.has(key)) state.hiddenModules.delete(key);
+      else state.hiddenModules.add(key);
+      b.classList.toggle("on", !state.hiddenModules.has(key));
+      b.classList.toggle("off", state.hiddenModules.has(key));
+      scheduleRedraw();
+    };
+    wrap.appendChild(b);
+  });
+}
+
+function renderSymbolMenu(filter) {
+  const list = $("symList");
+  const q = (filter || "").trim().toLowerCase();
+  list.innerHTML = "";
+  state.instruments
+    .filter((i) => !q || i.symbol.toLowerCase().includes(q) || (i.name_ar || "").includes(q) || (i.name_en || "").toLowerCase().includes(q))
+    .forEach((i) => {
+      const b = document.createElement("button");
+      b.className = "sym-item";
+      b.setAttribute("role", "option");
+      b.setAttribute("aria-selected", String(i.symbol === state.symbol));
+      b.innerHTML = `<span><span class="k">${i.name_ar}</span> <span class="c">${i.name_en}</span></span>
+                     <span class="badge">${i.symbol}</span>`;
+      b.onclick = () => {
+        state.symbol = i.symbol;
+        closeSymbolMenu();
+        loadAnalysis();
+      };
+      list.appendChild(b);
+    });
+}
+
+function openSymbolMenu() {
+  $("symMenu").hidden = false;
+  $("symBtn").setAttribute("aria-expanded", "true");
+  $("symSearch").value = "";
+  renderSymbolMenu("");
+  setTimeout(() => $("symSearch").focus(), 30);
+}
+function closeSymbolMenu() {
+  $("symMenu").hidden = true;
+  $("symBtn").setAttribute("aria-expanded", "false");
+}
+
+function buildSuggestions() {
+  const items = ["حلل الذهب", "قارن الفريمات", "اعرض الفجوات", "اعرض السيولة", "امسح الرسومات", "اشرح التحليل"];
+  const wrap = $("suggestions");
+  wrap.innerHTML = "";
+  items.forEach((t) => {
+    const b = document.createElement("button");
+    b.className = "sugg";
+    b.type = "button";
+    b.textContent = t;
+    b.onclick = () => sendChat(t);
+    wrap.appendChild(b);
+  });
+}
+
+function addMessage(kind, text, meta) {
+  const el = document.createElement("div");
+  el.className = "msg " + kind;
+  el.textContent = text;
+  if (meta) {
+    const m = document.createElement("span");
+    m.className = "meta";
+    m.textContent = meta;
+    el.appendChild(m);
+  }
+  $("chat").appendChild(el);
+  $("chat").scrollTop = $("chat").scrollHeight;
+  return el;
+}
+
+function bindEvents() {
+  $("symBtn").onclick = () => ($("symMenu").hidden ? openSymbolMenu() : closeSymbolMenu());
+  $("symSearch").oninput = (e) => renderSymbolMenu(e.target.value);
+  document.addEventListener("click", (e) => {
+    if (!$("symbolPicker").contains(e.target)) closeSymbolMenu();
+  });
+
+  $("composer").onsubmit = (e) => {
+    e.preventDefault();
+    const value = $("chatInput").value.trim();
+    if (!value) return;
+    $("chatInput").value = "";
+    sendChat(value);
+  };
+
+  $("btnAnalyze").onclick = () => { addMessage("user", "حلل الشارت"); sendChat("حلل"); };
+  $("btnClear").onclick = () => clearDrawings();
+  $("btnFit").onclick = () => { chart.timeScale().fitContent(); scheduleRedraw(); };
+
+  $("panelToggle").onclick = () => $("assistant").classList.toggle("open");
+  $("btnClosePanel").onclick = () => $("assistant").classList.remove("open");
+  $("btnVoice").onclick = () => {
+    state.voiceOn = !state.voiceOn;
+    $("btnVoice").setAttribute("aria-pressed", String(state.voiceOn));
+    $("assistantSub").textContent = state.voiceOn ? "الصوت شغال" : "الصوت مقفول";
+    if (!state.voiceOn && window.speechSynthesis) window.speechSynthesis.cancel();
+  };
+  $("micBtn").onclick = startListening;
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeSymbolMenu(); $("assistant").classList.remove("open"); }
+  });
+}
+
+function clearDrawings() {
+  state.hiddenDrawings = new Set(state.analysis ? state.analysis.drawings.map((d) => d.id) : []);
+  scheduleRedraw();
+  addMessage("sys", "مسحت الرسومات من الشارت.");
+}
+
+/* ------------------------------------------------------------------- chat */
+async function sendChat(text) {
+  if (state.busy) return;
+  addMessage("user", text);
+  const typing = addMessage("bot typing", "");
+  state.busy = true;
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text, symbol: state.symbol, tf: state.tf }),
+    });
+    const data = await res.json();
+    typing.remove();
+    if (!res.ok || data.error) throw new Error(data.message_ar || "مشكلة في الخادم");
+
+    if (data.symbol && data.symbol !== state.symbol) state.symbol = data.symbol;
+    if (data.tf && data.tf !== state.tf) state.tf = data.tf;
+
+    if (data.intent === "clear") {
+      clearDrawings();
+      addMessage("bot", data.reply_ar);
+      return;
+    }
+    if (data.analysis) {
+      state.hiddenDrawings = new Set();
+      applyAnalysis(data.analysis);
+      if (data.reply_ar && data.reply_ar !== data.analysis.summary_ar) {
+        addMessage("bot", data.reply_ar);
+      } else {
+        addMessage("bot", data.reply_ar);
+      }
+      if (state.voiceOn && data.reply_ar) speak(data.reply_ar);
+    } else {
+      addMessage("bot", data.reply_ar || "تمام");
+    }
+  } catch (err) {
+    typing.remove();
+    addMessage("sys", "مشكلة: " + err.message);
+  } finally {
+    state.busy = false;
+  }
+}
+
+/* ------------------------------------------------------------------ voice */
+let recognition = null;
+let listening = false;
+
+function startListening() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addMessage("sys", "المتصفح ده مابيدعمش التعرف على الكلام. اكتب طلبك أو افتح الصفحة من Chrome.");
+    return;
+  }
+  if (listening) { recognition.stop(); return; }
+  recognition = new SR();
+  recognition.lang = "ar-EG";
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  recognition.onstart = () => {
+    listening = true;
+    $("micBtn").classList.add("rec");
+    $("assistantSub").textContent = "بسمعك…";
+  };
+  recognition.onerror = (e) => {
+    listening = false;
+    $("micBtn").classList.remove("rec");
+    $("assistantSub").textContent = e.error === "not-allowed" ? "لازم تسمح بالمايك" : "مش سامعك، جرّب تاني";
+  };
+  recognition.onend = () => {
+    listening = false;
+    $("micBtn").classList.remove("rec");
+    $("assistantSub").textContent = "جاهز";
+  };
+  recognition.onresult = (ev) => {
+    const text = ev.results[0][0].transcript;
+    if (text) sendChat(text);
+  };
+  recognition.start();
+}
+
+function speak(text) {
+  if (!window.speechSynthesis) return;
+  const clean = text.replace(/[*#_]/g, "").replace(/\n+/g, ". ");
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = "ar-EG";
+  const voices = window.speechSynthesis.getVoices();
+  const arVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("ar"));
+  if (arVoice) utter.voice = arVoice;
+  utter.rate = 1.02;
+  utter.pitch = 1;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utter);
+}
+
+/* -------------------------------------------------------------------- pwa */
+function registerServiceWorker() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+}
+
+window.addEventListener("load", () => {
+  if (window.speechSynthesis) window.speechSynthesis.getVoices();
+});
+
+boot();

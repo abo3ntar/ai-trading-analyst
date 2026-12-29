@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+data/journal.db
+data/journal.db-journal
+.DS_Store
