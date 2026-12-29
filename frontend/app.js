@@ -371,6 +371,14 @@ function drawOverlay() {
   // label collision boxes, so the right side of the chart stays readable
   const boxes = [];
   hitTags = [];
+  // the reference keeps its few labels spread across structure, never stacked at
+  // the current price. Two labels may sit in the price neighbourhood; the rest
+  // belong in the panel.
+  const priceY = yOf(a.price);
+  const bandTop = priceY == null ? null : priceY - h * 0.10;
+  const bandBottom = priceY == null ? null : priceY + h * 0.10;
+  let nearPriceLabels = 0;
+  const nearPrice = (y) => bandTop != null && y >= bandTop && y <= bandBottom;
   const free = (x, y, tw, th) => {
     for (const b of boxes) {
       if (x < b.x + b.w + 2 && x + tw + 2 > b.x && y < b.y + b.h + 1 && y + th + 1 > b.y) return false;
@@ -405,6 +413,20 @@ function drawOverlay() {
     ctx.beginPath();
     coords.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.stroke();
+    // the last leg carries on to the right edge, the way the reference's
+    // diagonals run across the chart instead of stopping at the last swing
+    const last = coords[coords.length - 1];
+    const prev = coords[coords.length - 2];
+    if (last.x < rightEdge - 6 && last.x !== prev.x) {
+      const slope = (last.y - prev.y) / (last.x - prev.x);
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = rgba(stroke, 0.32);
+      ctx.beginPath();
+      ctx.moveTo(last.x, last.y);
+      ctx.lineTo(rightEdge, last.y + slope * (rightEdge - last.x));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     // labels only when there is room: zoomed out they collapse to nothing
     const roomy = coords.length > 1 && (coords[coords.length - 1].x - coords[0].x) / coords.length > 16;
     if (!roomy) return;
@@ -501,10 +523,12 @@ function drawOverlay() {
     ctx.setLineDash([]);
     const tag = d.label || shortName(d);
     if (tag) {
-      ctx.font = "600 9px Cairo, system-ui, sans-serif";
+      if (nearPrice(y) && nearPriceLabels >= 2) return;
+      ctx.font = "700 10px Cairo, system-ui, sans-serif";
       const tw = ctx.measureText(tag).width + 4;
       const bx = Math.max(0, x2 - tw);
       if (free(bx, y - 6, tw, 11)) {
+        if (nearPrice(y)) nearPriceLabels += 1;
         ctx.fillStyle = rgba(stroke, 0.92);
         ctx.textAlign = "left";
         ctx.fillText(tag, bx, y - 2);
@@ -522,13 +546,15 @@ function drawOverlay() {
     if (x == null) x = rightEdge - 60;
     const text = d.label || shortName(d);
     if (!text) return;
-    ctx.font = "600 9px Cairo, system-ui, sans-serif";
+    if (nearPrice(y) && nearPriceLabels >= 2) return;
+    ctx.font = "700 10px Cairo, system-ui, sans-serif";
     const tw = ctx.measureText(text).width + 4;
     const up = d.direction === "bull";
     const bx = Math.max(0, Math.min(x - tw / 2, rightEdge - tw));
     const by = up ? y - 15 : y + 3;
     if (!free(bx, by, tw, 11)) return;
-    ctx.fillStyle = rgba(markupColor(d), 0.9);
+    if (nearPrice(y)) nearPriceLabels += 1;
+    ctx.fillStyle = rgba(markupColor(d), 0.95);
     ctx.textAlign = "center";
     ctx.fillText(text, bx + tw / 2, by + 8);
     hitTags.push({ x: bx, y: by, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
@@ -575,13 +601,13 @@ function drawOverlay() {
 
   priceLines.forEach((pl) => { try { candleSeries.removePriceLine(pl); } catch (e) {} });
   priceLines = [];
-  const keyLevels = visible.filter((d) => d.kind === "level" && ["pdh", "pdl", "pwh", "pwl", "equilibrium"].includes(d.subtype));
+  const keyLevels = visible.filter((d) => d.kind === "level" && ["pdh", "pdl"].includes(d.subtype));
   const usedPrices = [];
   keyLevels.slice(0, 4).forEach((d) => {
     if (usedPrices.some((p) => Math.abs(p - d.price_from) < 1e-9)) return;
     usedPrices.push(d.price_from);
     const line = candleSeries.createPriceLine({
-      price: d.price_from, color: rgba(d.color, 0.5), lineWidth: 1, lineStyle: 3,
+      price: d.price_from, color: rgba(MARKUP, 0.45), lineWidth: 1, lineStyle: 3,
       axisLabelVisible: true, title: d.label || "",
     });
     priceLines.push(line);
