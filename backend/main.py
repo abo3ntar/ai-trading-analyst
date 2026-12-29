@@ -141,6 +141,9 @@ def _add_frames(result: Dict[str, Any], inst: Dict[str, Any], data: Dict[str, An
         result["drawings"].extend(picked)
         added.append(frame)
     result["frames_drawn"] = [tf] + added
+    # three frames of zones is three times the clutter: prune the merged set again
+    result["drawings"] = orchestrator.finalize(result["drawings"], result["price"],
+                                               int(result["candles"][-1]["t"]))
     return result
 
 

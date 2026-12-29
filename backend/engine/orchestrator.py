@@ -220,7 +220,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
     nearest_above = liq["nearest_above"]
     nearest_below = liq["nearest_below"]
 
-    drawings = _finalize(drawings, price, last_t)
+    drawings = finalize(drawings, price, last_t)
 
     result = {
         "symbol": symbol,
@@ -274,7 +274,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 DEAD = ("invalidated", "filled", "inverted")
 
 
-def _finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[Dict[str, Any]]:
+def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[Dict[str, Any]]:
     """Close every zone at the bar that killed it and keep only what matters.
 
     A chart with eight order blocks and eight gaps is as unreadable as an empty
@@ -302,6 +302,25 @@ def _finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List
         dead.sort(key=lambda d: d.get("t_from") or 0, reverse=True)
         keep.extend(live[:3])
         keep.extend(dead[:2])
+    # support/resistance and break lines: only the few that matter near price
+    sr_lv = [d for d in keep if d.get("kind") == "level" and d.get("subtype") in ("support", "resistance")]
+    if sr_lv:
+        keep = [d for d in keep if d not in sr_lv]
+        for side in ("support", "resistance"):
+            items = [d for d in sr_lv if d["subtype"] == side]
+            items.sort(key=lambda d: abs(d["price_from"] - price))
+            keep.extend(items[:3])
+    liq_lv = [d for d in keep if d.get("kind") == "level" and d.get("subtype") in ("bsl", "ssl")]
+    if liq_lv:
+        keep = [d for d in keep if d not in liq_lv]
+        for side in ("bsl", "ssl"):
+            items = [d for d in liq_lv if d["subtype"] == side]
+            items.sort(key=lambda d: abs(d["price_from"] - price))
+            keep.extend(items[:2])
+    breaks = [d for d in keep if d.get("kind") == "level" and d.get("subtype") in ("bos", "choch")]
+    if len(breaks) > 6:
+        keep = [d for d in keep if d not in breaks]
+        keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-6:])
     keep.sort(key=lambda d: (d.get("t_from") or 0))
     return keep
 
