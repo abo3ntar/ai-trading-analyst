@@ -391,6 +391,34 @@ function drawOverlay() {
   const labels = shown.filter((d) => d.kind === "label" && d.subtype !== "sweep").slice(-3)
     .concat(shown.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
 
+  shown.filter((d) => d.kind === "zigzag").forEach((d) => {
+    const rs = revealStateOf(d);
+    if (!rs.vis) return;
+    const pts = d.points || [];
+    if (pts.length < 2) return;
+    const coords = pts.map((p) => ({ x: xOf(p.t), y: yOf(p.price), label: p.label }))
+      .filter((p) => p.x != null && p.y != null);
+    if (coords.length < 2) return;
+    const stroke = markupColor(d);
+    ctx.strokeStyle = rgba(stroke, 0.55);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    coords.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+    // labels only when there is room: zoomed out they collapse to nothing
+    const roomy = coords.length > 1 && (coords[coords.length - 1].x - coords[0].x) / coords.length > 16;
+    if (!roomy) return;
+    ctx.font = "600 9px Cairo, system-ui, sans-serif";
+    ctx.fillStyle = rgba(stroke, 0.85);
+    ctx.textAlign = "center";
+    coords.forEach((p, i) => {
+      const lbl = p.label || "";
+      if (!lbl || lbl.length > 2) return;
+      const up = i % 2 === 0;
+      ctx.fillText(lbl, Math.max(8, Math.min(p.x, rightEdge - 8)), p.y + (up ? -6 : 11));
+    });
+  });
+
   zones.forEach((d) => {
     const rs = revealStateOf(d);
     if (!rs.vis) return;
@@ -413,8 +441,9 @@ function drawOverlay() {
     const isDead = DEAD.includes(d.status);
     const faded = isDead || d.status === "mitigated" || d.status === "partial";
     const soft = d.module === "sessions" ? 0.5 : 1;
-    ctx.fillStyle = rgba(d.color, (faded ? 0.055 : 0.13) * soft);
-    ctx.strokeStyle = rgba(d.color, (faded ? 0.25 : 0.65) * soft);
+    const stroke = markupColor(d);
+    ctx.fillStyle = rgba(stroke, (faded ? 0.03 : 0.06) * soft);
+    ctx.strokeStyle = rgba(stroke, (faded ? 0.18 : 0.42) * soft);
     ctx.lineWidth = 1;
     ctx.setLineDash(["active", "confirmed"].includes(d.status) ? [] : [4, 3]);
     roundRect(ctx, x1, top, Math.max(3, x2 - x1), height, 3);
@@ -422,12 +451,12 @@ function drawOverlay() {
     ctx.stroke();
     ctx.setLineDash([]);
     const tag = shortName(d);
-    if (height >= 11 && x2 - x1 >= 40 && tag) {
-      ctx.font = "600 9.5px Cairo, system-ui, sans-serif";
+    if (height >= 11 && x2 - x1 >= 52 && tag) {
+      ctx.font = "600 9px Cairo, system-ui, sans-serif";
       const tw = ctx.measureText(tag).width + 6;
       const ty = top + 1;
       if (free(x1 + 2, ty, tw, 12)) {
-        ctx.fillStyle = rgba(d.color, 0.9);
+        ctx.fillStyle = rgba(stroke, 0.8);
         ctx.textAlign = "left";
         ctx.fillText(tag, x1 + 5, ty + 9);
         hitTags.push({ x: x1 + 2, y: ty, w: tw, h: 12, price: d.price_from, to: d.price_to, digits: a.digits });
@@ -463,25 +492,22 @@ function drawOverlay() {
       x2 = x1 + Math.max(5, (x2 - x1) * rs.p);
       tip = { x: x2, y, c: d.color };
     }
+    const stroke = markupColor(d);
     const dashed = !["active", "confirmed"].includes(d.status);
-    ctx.strokeStyle = rgba(d.color, 0.6);
-    ctx.lineWidth = 1;
-    ctx.setLineDash(dashed ? [5, 4] : []);
+    ctx.strokeStyle = rgba(stroke, 0.7);
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash(dashed ? [4, 3] : []);
     ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
     ctx.setLineDash([]);
     const tag = d.label || shortName(d);
     if (tag) {
-      ctx.font = "600 9.5px Cairo, system-ui, sans-serif";
-      const tw = ctx.measureText(tag).width + 8;
+      ctx.font = "600 9px Cairo, system-ui, sans-serif";
+      const tw = ctx.measureText(tag).width + 4;
       const bx = Math.max(0, x2 - tw);
-      if (free(bx, y - 6.5, tw, 13)) {
-        ctx.fillStyle = rgba(d.color, 0.16);
-        ctx.strokeStyle = rgba(d.color, 0.5);
-        roundRect(ctx, bx, y - 6.5, tw, 13, 4);
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = rgba(d.color, 0.95);
-        ctx.textAlign = "center";
-        ctx.fillText(tag, bx + tw / 2, y + 3);
+      if (free(bx, y - 6, tw, 11)) {
+        ctx.fillStyle = rgba(stroke, 0.92);
+        ctx.textAlign = "left";
+        ctx.fillText(tag, bx, y - 2);
         hitTags.push({ x: bx, y: y - 6.5, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
       }
     }
@@ -496,18 +522,15 @@ function drawOverlay() {
     if (x == null) x = rightEdge - 60;
     const text = d.label || shortName(d);
     if (!text) return;
-    ctx.font = "700 9.5px Cairo, system-ui, sans-serif";
-    const tw = ctx.measureText(text).width + 9;
+    ctx.font = "600 9px Cairo, system-ui, sans-serif";
+    const tw = ctx.measureText(text).width + 4;
     const up = d.direction === "bull";
     const bx = Math.max(0, Math.min(x - tw / 2, rightEdge - tw));
-    const by = up ? y - 17 : y + 4;
-    if (!free(bx, by, tw, 13)) return;
-    ctx.fillStyle = rgba(d.color, 0.92);
-    roundRect(ctx, bx, by, tw, 13, 4);
-    ctx.fill();
-    ctx.fillStyle = "#06121a";
+    const by = up ? y - 15 : y + 3;
+    if (!free(bx, by, tw, 11)) return;
+    ctx.fillStyle = rgba(markupColor(d), 0.9);
     ctx.textAlign = "center";
-    ctx.fillText(text, bx + tw / 2, by + 9.5);
+    ctx.fillText(text, bx + tw / 2, by + 8);
     hitTags.push({ x: bx, y: by, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
   });
 
@@ -563,6 +586,14 @@ function drawOverlay() {
     });
     priceLines.push(line);
   });
+}
+
+const MARKUP = "#d8e0ee";
+
+function markupColor(d) {
+  if (d.module === "plan" && d.subtype === "invalidation") return "#ff8a8a";
+  if (d.module === "plan") return "#8ab0ff";
+  return MARKUP;
 }
 
 function shortName(d) {

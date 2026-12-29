@@ -138,6 +138,21 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             })
         add(lines, "structure")
 
+    # the swing-to-swing line a trader draws by hand: high, low, high...
+    zig = []
+    pts = internal["pivots"][-12:]
+    if len(pts) >= 3:
+        zig.append({
+            "id": "zig-%s" % tf, "kind": "zigzag", "module": "structure", "subtype": "zigzag",
+            "direction": "neutral", "name_ar": "خط القمم والقيعان", "name_en": "Swing line", "tf": tf,
+            "t_from": int(pts[0]["t"]), "t_to": int(pts[-1]["t"]),
+            "price_from": float(pts[0]["price"]), "price_to": float(pts[-1]["price"]),
+            "points": [{"t": int(p["t"]), "price": float(p["price"]), "label": p.get("label") or ""} for p in pts],
+            "status": "active", "color": "#d8e0ee", "label": None,
+            "reason_ar": "خط واصل بين آخر %d قمم وقيعان، وكل قمة/قاع معلّمة HH أو HL أو LH أو LL" % len(pts),
+        })
+    add(zig, "structure")
+
     ob = zones.detect_order_blocks(basis, internal["events"], tf)
     add(ob, "orderblocks")
 
@@ -329,11 +344,28 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
         for side in ("bsl", "ssl"):
             items = [d for d in liq_lv if d["subtype"] == side]
             items.sort(key=lambda d: abs(d["price_from"] - price))
-            keep.extend(items[:2])
+            keep.extend(items[:1])
     breaks = [d for d in keep if d.get("kind") == "level" and d.get("subtype") in ("bos", "choch")]
-    if len(breaks) > 6:
+    if len(breaks) > 2:
         keep = [d for d in keep if d not in breaks]
         keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-6:])
+    # one chart, one read: keep a handful of marks, not a wall of them
+    budget = {"orderblocks": 1, "fvg": 1}
+    for mod, cap in budget.items():
+        zones_mod = [d for d in keep if d.get("kind") == "zone" and d.get("module") == mod]
+        if len(zones_mod) > cap:
+            zones_mod.sort(key=lambda d: abs((d["price_from"] + d["price_to"]) / 2 - price))
+            drop = set(id(x) for x in zones_mod[cap:])
+            keep = [d for d in keep if id(d) not in drop]
+    # support/resistance lines are context, not a read: the zones carry that job
+    keep = [d for d in keep if not (d.get("kind") == "level" and d.get("subtype") in ("support", "resistance"))]
+    # sessions: only the previous day's high and low
+    keep = [d for d in keep if not (d.get("module") == "sessions" and d.get("subtype") not in ("pdh", "pdl"))]
+    # ranges: OTE only, the equilibrium line is noise next to it
+    keep = [d for d in keep if not (d.get("module") == "ranges" and d.get("subtype") == "equilibrium")]
+    # plan: the entry area and the invalidation; stop and targets live in the card
+    keep = [d for d in keep if not (d.get("module") == "plan" and d.get("subtype") in ("stop", "tp1", "tp2", "watch"))]
+
     # internal and external structure both catch the same break: draw it once
     seen = set()
     deduped = []
