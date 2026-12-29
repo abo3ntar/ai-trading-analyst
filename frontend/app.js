@@ -426,6 +426,15 @@ function drawOverlay() {
   let barPx = 8;
   try { barPx = timeScale.options().barSpacing || 8; } catch (e) { barPx = 8; }
   const anchoredEnd = (x1, bars) => Math.min(rightEdge, x1 + Math.max(24, bars * barPx));
+  // a live mark ends just past the last candle; a dead one ends on the candle
+  // that killed it. Nothing runs to the viewport edge any more.
+  const liveEnd = Math.min(rightEdge, (lastX == null ? rightEdge : lastX) + 40);
+  const zoneEnd = (d, x1) => {
+    const t = d.invalidated_at || d.t_to;
+    const x = t ? xOf(t) : null;
+    if (x != null) return Math.max(x1 + 4, Math.min(x, liveEnd));
+    return Math.min(liveEnd, anchoredEnd(x1, 40));
+  };
 
   // label collision boxes, so the right side of the chart stays readable
   const boxes = [];
@@ -510,9 +519,8 @@ function drawOverlay() {
     if (y1 == null || y2 == null) return;
     let x1 = xOf(d.t_from);
     if (x1 == null) x1 = 0;
-    let x2 = d.t_to ? xOf(d.t_to) : anchoredEnd(x1, d.module === "plan" ? 6 : 18);
-    if (x2 == null) x2 = anchoredEnd(x1, 18);
-    if (x2 <= x1) x2 = anchoredEnd(x1, 18);
+    let x2 = zoneEnd(d, x1);
+    if (x2 <= x1) x2 = Math.min(liveEnd, x1 + 24);
     if (x1 > rightEdge) return;
     x1 = Math.max(0, x1);
     if (rs.p < 1) {
