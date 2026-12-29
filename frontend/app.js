@@ -44,6 +44,7 @@ async function boot() {
   bindEvents();
   initChart();
   registerServiceWorker();
+  startAutoRefresh();
   try {
     const res = await fetch("/api/instruments");
     const data = await res.json();
@@ -378,7 +379,8 @@ async function loadAnalysis(opts = {}) {
   }
 }
 
-function applyAnalysis(a) {
+function applyAnalysis(a, opts) {
+  opts = opts || {};
   state.analysis = a;
   state.lastAnalysisAt = Date.now();
   const candles = a.candles.map((c) => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c }));
@@ -393,7 +395,7 @@ function applyAnalysis(a) {
     volumeSeries.setData([]);
   }
   candleSeries.setMarkers([]);
-  chart.timeScale().fitContent();
+  if (!opts.keepView) chart.timeScale().fitContent();
   renderQuote(a);
   renderMtf(a);
   renderSource(a.source);
@@ -696,6 +698,28 @@ function speak(text) {
 }
 
 /* -------------------------------------------------------------------- pwa */
+let refreshTimer = null;
+
+function startAutoRefresh() {
+  if (refreshTimer) clearInterval(refreshTimer);
+  refreshTimer = setInterval(quietRefresh, 90000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") quietRefresh();
+  });
+}
+
+async function quietRefresh() {
+  if (state.busy || document.visibilityState !== "visible" || !state.analysis) return;
+  try {
+    const res = await fetch(`/api/analyze?symbol=${encodeURIComponent(state.symbol)}&tf=${encodeURIComponent(state.tf)}`);
+    const data = await res.json();
+    if (data && !data.error) {
+      applyAnalysis(data, { keepView: true });
+      $("assistantSub").textContent = "آخر تحديث " + new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
+    }
+  } catch (e) { /* a failed refresh leaves the last good chart in place */ }
+}
+
 function registerServiceWorker() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
