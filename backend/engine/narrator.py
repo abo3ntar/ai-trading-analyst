@@ -271,8 +271,15 @@ def why_text(walk: List[Dict[str, Any]], entry: Dict[str, Any]) -> str:
         lines.append("فريم الدخول %s %s، يعني مخالف للفريم الكبير، والقراءة دي أضعف وبتتاخد بحجم أقل."
                      % (tf_ar(entry.get("tf", "")), entry_bias))
     if sig.get("state") in ("ready", "pending"):
-        lines.append("الدخول من %s، واللي يلغي القراءة كلها %s."
-                     % (fmt(sig.get("entry"), d), (sig.get("invalidation") or {}).get("note_ar", "كسر المنطقة")))
+        # the signal's own note already ends with «يلغي القراءة كلها»; strip it so
+        # the paragraph does not say it twice in one sentence
+        note = (sig.get("invalidation") or {}).get("note_ar", "") or "كسر المنطقة"
+        for tail in (" يلغي القراءة كلها", " يلغي القراءة"):
+            if note.endswith(tail):
+                note = note[: -len(tail)].strip()
+                break
+        lines.append("الدخول من %s، واللي يبطّل الفكرة %s."
+                     % (fmt(sig.get("entry"), d), note))
     else:
         lines.append("مفيش دخول من هنا دلوقتي، وأول ما السعر ياخد المستوى اللي فوق أو تحت ويأكده هيتحدث الكلام.")
     return " ".join(lines[:5])
