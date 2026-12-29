@@ -607,7 +607,7 @@ function drawOverlay() {
     if (usedPrices.some((p) => Math.abs(p - d.price_from) < 1e-9)) return;
     usedPrices.push(d.price_from);
     const line = candleSeries.createPriceLine({
-      price: d.price_from, color: rgba(MARKUP, 0.45), lineWidth: 1, lineStyle: 3,
+      price: d.price_from, color: rgba(markupInk(), 0.45), lineWidth: 1, lineStyle: 3,
       axisLabelVisible: true, title: d.label || "",
     });
     priceLines.push(line);
@@ -615,11 +615,18 @@ function drawOverlay() {
 }
 
 const MARKUP = "#d8e0ee";
+const MARKUP_LIGHT = "#2b3550";
+
+/* the markup has to read on both themes: light ink on the dark chart, dark ink
+   on the light one, or the labels vanish into the background */
+function markupInk() {
+  return document.body.classList.contains("theme-light") ? MARKUP_LIGHT : MARKUP;
+}
 
 function markupColor(d) {
   if (d.module === "plan" && d.subtype === "invalidation") return "#ff8a8a";
   if (d.module === "plan") return "#8ab0ff";
-  return MARKUP;
+  return markupInk();
 }
 
 function shortName(d) {
