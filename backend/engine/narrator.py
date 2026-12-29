@@ -100,7 +100,9 @@ def mtf_text(a: Dict[str, Any]) -> str:
     rows = [r for r in a["mtf"] if r["bias"] != "unknown"]
     if not rows:
         return "مفيش بيانات كفاية على الفريمات."
-    out = ["مقارنة الفريمات:"]
+    read = "، ".join(r["tf_ar"] for r in rows)
+    out = ["قرأت %d فريمات: %s. الرسومات على الشارت بتفضل على الفريم اللي قدامك (%s)."
+           % (len(rows), read, tf_ar(a["tf"])), "مقارنة الفريمات:"]
     for r in a["mtf"]:
         out.append("• %s: %s — %s" % (r["tf_ar"], r["bias_ar"], r["note"]))
     conflicts = a["mtf_summary"]["conflict"]

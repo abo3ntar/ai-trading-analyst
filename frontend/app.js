@@ -44,6 +44,7 @@ async function boot() {
   buildSuggestions();
   bindEvents();
   initChart();
+  initUserDrawings();
   registerServiceWorker();
   startAutoRefresh();
   try {
@@ -314,6 +315,8 @@ function drawOverlay() {
     });
   }
 
+  if (userShow) drawUserLayer(xOf, yOf, rightEdge);
+
   priceLines.forEach((pl) => { try { candleSeries.removePriceLine(pl); } catch (e) {} });
   priceLines = [];
   const keyLevels = visible.filter((d) => d.kind === "level" && ["pdh", "pdl", "pwh", "pwl", "equilibrium"].includes(d.subtype));
@@ -562,6 +565,16 @@ function buildLayerChips() {
     };
     wrap.appendChild(b);
   });
+  const mine = document.createElement("button");
+  mine.className = "layer-chip on mine";
+  mine.innerHTML = `<span class="swatch"></span>رسوماتي`;
+  mine.onclick = () => {
+    userShow = !userShow;
+    mine.classList.toggle("on", userShow);
+    mine.classList.toggle("off", !userShow);
+    scheduleRedraw();
+  };
+  wrap.appendChild(mine);
 }
 
 function renderSymbolMenu(filter) {
@@ -612,6 +625,16 @@ function buildSuggestions() {
     b.onclick = () => sendChat(t);
     wrap.appendChild(b);
   });
+  const mine = document.createElement("button");
+  mine.className = "layer-chip on mine";
+  mine.innerHTML = `<span class="swatch"></span>رسوماتي`;
+  mine.onclick = () => {
+    userShow = !userShow;
+    mine.classList.toggle("on", userShow);
+    mine.classList.toggle("off", !userShow);
+    scheduleRedraw();
+  };
+  wrap.appendChild(mine);
 }
 
 function addMessage(kind, text, meta) {
@@ -807,6 +830,314 @@ function speak(text) {
   utter.pitch = 1;
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(utter);
+}
+
+/* --------------------------------------------------- his own drawings ---- */
+/* Tools he drives by hand. They live in localStorage, are drawn in their own
+   colour, and are never sent to the analysis engine - the engine cannot read
+   them, so they can never be mistaken for its own output. */
+
+const UD_KEY = "ata.userDrawings.v1";
+const UD_COLOR = "#ffd166";
+const UD_SELECT = "#4f8cff";
+let userDrawings = [];
+let userTool = null;
+let userShow = true;
+let udDraft = null;
+let udSelectedId = null;
+let udDrag = null;
+
+function udLoad() {
+  try { userDrawings = JSON.parse(localStorage.getItem(UD_KEY) || "[]"); }
+  catch (e) { userDrawings = []; }
+  if (!Array.isArray(userDrawings)) userDrawings = [];
+}
+
+function udSave() {
+  try { localStorage.setItem(UD_KEY, JSON.stringify(userDrawings)); } catch (e) {}
+}
+
+function udMine() {
+  return userDrawings.filter((d) => !d.sym || d.sym === state.symbol);
+}
+
+function contractSize(sym) {
+  if (sym === "XAUUSD") return 100;      // 100 oz per lot
+  if (sym === "XAGUSD") return 5000;
+  if (["US100", "US30", "SPX500"].includes(sym)) return 1;
+  return 100000;                          // FX: 100k units
+}
+
+function moneyFor(sym, price, distance, lots) {
+  let v = distance * contractSize(sym) * lots;
+  if (sym === "USDJPY" || sym === "USDCAD") v = v / price;   // quote is not USD
+  return v;
+}
+
+function initUserDrawings() {
+  udLoad();
+  buildDrawRail();
+  overlay.addEventListener("pointerdown", udPointerDown);
+  overlay.addEventListener("pointermove", udPointerMove);
+  overlay.addEventListener("pointerup", udPointerUp);
+  window.addEventListener("keydown", (e) => {
+    if ((e.key === "Delete" || e.key === "Backspace") && udSelectedId) {
+      userDrawings = userDrawings.filter((d) => d.id !== udSelectedId);
+      udSelectedId = null; udSave(); scheduleRedraw();
+    }
+    if (e.key === "Escape") { setTool(null); udSelectedId = null; scheduleRedraw(); }
+  });
+  setTool(null);
+}
+
+function setTool(t) {
+  userTool = t;
+  if (t !== "select") udSelectedId = null;
+  overlay.style.pointerEvents = t ? "auto" : "none";
+  overlay.style.cursor = t === "select" ? "default" : (t ? "crosshair" : "default");
+  [...$("drawRail").querySelectorAll("button")].forEach((b) => {
+    b.classList.toggle("on", !!t && b.dataset.tool === t);
+  });
+  scheduleRedraw();
+}
+
+function buildDrawRail() {
+  $("drawRail").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button");
+    if (!btn) return;
+    const t = btn.dataset.tool;
+    if (t === "delete") {
+      if (udSelectedId) {
+        userDrawings = userDrawings.filter((d) => d.id !== udSelectedId);
+        udSelectedId = null;
+        udSave();
+        scheduleRedraw();
+      } else if (confirm("مفيش رسمة محددة. أمسح كل رسوماتك على الرمز ده؟")) {
+        userDrawings = userDrawings.filter((d) => d.sym && d.sym !== state.symbol);
+        udSave();
+        scheduleRedraw();
+      }
+      return;
+    }
+    setTool(userTool === t ? null : t);
+  });
+}
+
+function udHit(x, y, xOf, yOf) {
+  const list = udMine();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const d = list[i];
+    const x1 = xOf(d.t1), y1 = yOf(d.p1);
+    if (x1 == null || y1 == null) continue;
+    if (d.type === "hline" && Math.abs(y - y1) < 7) return d;
+    if (d.type === "text") {
+      if (Math.abs(x - x1) < 60 && Math.abs(y - y1) < 14) return d;
+      continue;
+    }
+    const x2 = xOf(d.t2), y2 = yOf(d.p2);
+    if (x2 == null || y2 == null) continue;
+    if (d.type === "rect") {
+      const near = Math.abs(x - x1) < 7 || Math.abs(x - x2) < 7 || Math.abs(y - y1) < 7 || Math.abs(y - y2) < 7;
+      const inside = x > Math.min(x1, x2) && x < Math.max(x1, x2) && y > Math.min(y1, y2) && y < Math.max(y1, y2);
+      if (near || inside) return d;
+    } else if (d.type === "trend" || d.type === "pos") {
+      const dx = x2 - x1, dy = y2 - y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const dist = Math.abs(dy * x - dx * y + x2 * y1 - y2 * x1) / len;
+      if (dist < 8) return d;
+      if (d.type === "pos") {
+        const risk = Math.abs(d.p2 - d.p1);
+        const target = d.p1 + (d.p2 < d.p1 ? 2 : -2) * risk;
+        const yt = yOf(target);
+        if (yt != null && Math.abs(y - yt) < 7) return d;
+      }
+    } else if (d.type === "fib") {
+      for (const lvl of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+        const yl = yOf(d.p1 + (d.p2 - d.p1) * lvl);
+        if (yl != null && Math.abs(y - yl) < 6 && x > Math.min(x1, x2) - 40) return d;
+      }
+    }
+  }
+  return null;
+}
+
+function udCoords(ev) {
+  const r = overlay.getBoundingClientRect();
+  const x = ev.clientX - r.left;
+  const y = ev.clientY - r.top;
+  const t = chart.timeScale().coordinateToTime(x);
+  const p = candleSeries.coordinateToPrice(y);
+  return { x, y, t, p };
+}
+
+function udPointerDown(ev) {
+  if (!userTool) return;
+  ev.preventDefault();
+  const c = udCoords(ev);
+  if (c.t == null || c.p == null) return;
+
+  if (userTool === "select") {
+    const xOf = (t) => chart.timeScale().timeToCoordinate(t);
+    const yOf = (p) => candleSeries.priceToCoordinate(p);
+    const hit = udHit(c.x, c.y, xOf, yOf);
+    udSelectedId = hit ? hit.id : null;
+    if (hit) udDrag = { id: hit.id, x: c.x, y: c.y, t: c.t, p: c.p, orig: JSON.parse(JSON.stringify(hit)) };
+    scheduleRedraw();
+    return;
+  }
+
+  if (userTool === "text") {
+    const text = prompt("اكتب الملاحظة:", "ملاحظة");
+    if (text) {
+      userDrawings.push({ id: "ud" + Date.now(), type: "text", sym: state.symbol,
+                          t1: c.t, p1: c.p, text: text.slice(0, 60), color: UD_COLOR });
+      udSave();
+    }
+    setTool(null);
+    scheduleRedraw();
+    return;
+  }
+
+  udDraft = { id: "ud" + Date.now(), type: userTool, sym: state.symbol,
+              t1: c.t, p1: c.p, t2: c.t, p2: c.p, color: UD_COLOR };
+  scheduleRedraw();
+}
+
+function udPointerMove(ev) {
+  if (udDrag) {
+    const c = udCoords(ev);
+    const d = userDrawings.find((x) => x.id === udDrag.id);
+    if (!d || c.t == null || c.p == null) return;
+    const dt = c.t - udDrag.t;
+    const dp = c.p - udDrag.p;
+    d.t1 = udDrag.orig.t1 + dt; d.p1 = udDrag.orig.p1 + dp;
+    if (d.t2 != null) { d.t2 = udDrag.orig.t2 + dt; d.p2 = udDrag.orig.p2 + dp; }
+    scheduleRedraw();
+    return;
+  }
+  if (!udDraft) return;
+  const c = udCoords(ev);
+  if (c.t == null || c.p == null) return;
+  udDraft.t2 = c.t;
+  udDraft.p2 = c.p;
+  scheduleRedraw();
+}
+
+function udPointerUp(ev) {
+  if (udDrag) { udSave(); udDrag = null; return; }
+  if (!udDraft) return;
+  const d = udDraft;
+  udDraft = null;
+  const xOf = (t) => chart.timeScale().timeToCoordinate(t);
+  const yOf = (p) => candleSeries.priceToCoordinate(p);
+  const x1 = xOf(d.t1), y1 = yOf(d.p1), x2 = xOf(d.t2), y2 = yOf(d.p2);
+  const moved = (x1 != null && x2 != null) ? Math.hypot(x2 - x1, (y2 || 0) - (y1 || 0)) : 0;
+  if (d.type !== "hline" && moved < 6) { scheduleRedraw(); setTool(null); return; }
+  if (d.type === "pos") {
+    const lots = parseFloat(prompt("عدد اللوت؟", "0.01") || "0.01");
+    d.lots = isFinite(lots) && lots > 0 ? lots : 0.01;
+  }
+  userDrawings.push(d);
+  udSave();
+  setTool(null);
+  scheduleRedraw();
+}
+
+function drawUserLayer(xOf, yOf, rightEdge) {
+  const list = udMine();
+  ctx.save();
+  ctx.font = "600 10px Cairo, system-ui, sans-serif";
+  list.forEach((d) => {
+    const sel = d.id === udSelectedId;
+    const col = sel ? UD_SELECT : UD_COLOR;
+    const x1 = xOf(d.t1), y1 = yOf(d.p1);
+    if (y1 == null) return;
+    ctx.strokeStyle = col;
+    ctx.fillStyle = rgba(col, 0.12);
+    ctx.lineWidth = sel ? 2 : 1.3;
+    ctx.setLineDash([]);
+
+    if (d.type === "hline") {
+      ctx.beginPath(); ctx.moveTo(0, y1); ctx.lineTo(rightEdge, y1); ctx.stroke();
+      udTag(rightEdge, y1, (d.p1).toFixed(state.analysis ? state.analysis.digits : 2), col);
+    } else if (d.type === "text") {
+      const x = x1 == null ? 40 : x1;
+      ctx.font = "600 11px Cairo, system-ui, sans-serif";
+      const tw = ctx.measureText(d.text).width + 12;
+      ctx.fillStyle = rgba(col, 0.18); roundRect(ctx, x, y1 - 10, tw, 18, 5); ctx.fill();
+      ctx.strokeStyle = col; ctx.stroke();
+      ctx.fillStyle = col; ctx.textAlign = "left";
+      ctx.fillText(d.text, x + 6, y1 + 3);
+    } else {
+      const x2 = xOf(d.t2), y2 = yOf(d.p2);
+      if (x2 == null || y2 == null) return;
+      if (d.type === "rect") {
+        ctx.fillStyle = rgba(col, 0.10);
+        ctx.beginPath();
+        ctx.rect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+        ctx.fill(); ctx.stroke();
+      } else if (d.type === "trend") {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        const slope = (y2 - y1) / ((x2 - x1) || 1);
+        ctx.lineTo(rightEdge, y2 + slope * (rightEdge - x2));
+        ctx.stroke();
+      } else if (d.type === "fib") {
+        const dg = state.analysis ? state.analysis.digits : 2;
+        [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].forEach((lvl) => {
+          const price = d.p1 + (d.p2 - d.p1) * lvl;
+          const y = yOf(price);
+          if (y == null) return;
+          ctx.strokeStyle = rgba(col, lvl === 0.618 ? 0.95 : 0.5);
+          ctx.setLineDash(lvl === 0 ? [] : [4, 3]);
+          ctx.beginPath(); ctx.moveTo(Math.min(x1, x2), y); ctx.lineTo(rightEdge, y); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = rgba(col, 0.95); ctx.textAlign = "right";
+          ctx.fillText(`${(lvl * 100).toFixed(1)}%  ${price.toFixed(dg)}`, rightEdge - 4, y - 3);
+        });
+      } else if (d.type === "pos") {
+        const dg = state.analysis ? state.analysis.digits : 2;
+        const buy = d.p2 < d.p1;
+        const risk = Math.abs(d.p1 - d.p2);
+        const target = d.p1 + (buy ? 2 : -2) * risk;
+        const yt = yOf(target), ye = yOf(d.p1), ys = yOf(d.p2);
+        const xl = Math.min(x1, x2);
+        if (ye != null && ys != null && yt != null) {
+          ctx.fillStyle = "rgba(232,86,79,.16)";
+          ctx.fillRect(xl, Math.min(ye, ys), Math.max(40, rightEdge - xl), Math.abs(ys - ye));
+          ctx.fillStyle = "rgba(34,171,116,.16)";
+          ctx.fillRect(xl, Math.min(ye, yt), Math.max(40, rightEdge - xl), Math.abs(yt - ye));
+          [[ye, "دخول", col], [ys, "استوب", "#e8564f"], [yt, "هدف", "#22ab74"]].forEach(([y, label, c2]) => {
+            ctx.strokeStyle = c2; ctx.lineWidth = 1.4; ctx.setLineDash([]);
+            ctx.beginPath(); ctx.moveTo(xl, y); ctx.lineTo(rightEdge, y); ctx.stroke();
+            ctx.fillStyle = c2; ctx.textAlign = "right";
+            ctx.fillText(label, rightEdge - 4, y - 3);
+          });
+          const lots = d.lots || 0.01;
+          const riskMoney = moneyFor(state.symbol, d.p1, risk, lots);
+          const rewardMoney = moneyFor(state.symbol, d.p1, Math.abs(target - d.p1), lots);
+          const info = `${buy ? "شراء" : "بيع"} ${lots} لوت · مخاطرة ${riskMoney.toFixed(2)}$ · ربح ${rewardMoney.toFixed(2)}$`;
+          ctx.font = "700 11px Cairo, system-ui, sans-serif";
+          const tw = ctx.measureText(info).width + 12;
+          const by = Math.min(ye, ys, yt) - 22;
+          ctx.fillStyle = "rgba(13,17,25,.92)"; roundRect(ctx, xl, by, tw, 18, 5); ctx.fill();
+          ctx.strokeStyle = rgba(col, 0.6); ctx.stroke();
+          ctx.fillStyle = col; ctx.textAlign = "left";
+          ctx.fillText(info, xl + 6, by + 13);
+          ctx.font = "600 10px Cairo, system-ui, sans-serif";
+        }
+      }
+    }
+  });
+  ctx.restore();
+
+  function udTag(x, y, text, col) {
+    ctx.font = "600 10px Cairo, system-ui, sans-serif";
+    const tw = ctx.measureText(text).width + 8;
+    ctx.fillStyle = rgba(col, 0.18); roundRect(ctx, x - tw, y - 8, tw, 15, 4); ctx.fill();
+    ctx.strokeStyle = rgba(col, 0.6); ctx.stroke();
+    ctx.fillStyle = col; ctx.textAlign = "center";
+    ctx.fillText(text, x - tw / 2, y + 3);
+  }
 }
 
 /* -------------------------------------------------------------------- pwa */
