@@ -72,6 +72,8 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             source: Dict[str, Any], enabled_modules: Optional[List[str]] = None,
             chart_limit: int = 400) -> Dict[str, Any]:
     enabled = set(enabled_modules or MODULES.keys())
+    # the volume profile is chart furniture, not a module he has to ask for
+    enabled.add("volume")
     warnings: List[str] = []
 
     v = validate(data.get(tf) or [], tf)

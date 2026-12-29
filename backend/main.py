@@ -196,6 +196,7 @@ def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     pick(["bos", "choch"], newest=True)
     pick(["bsl", "ssl"])
     pick(["equilibrium"])
+    pick(["vah", "poc", "val"], n=3)
     if is_entry:
         pick(["ote"])
         pick(["fvg"])
