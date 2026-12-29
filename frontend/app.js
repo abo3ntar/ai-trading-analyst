@@ -487,11 +487,14 @@ function drawOverlay() {
     ctx.stroke();
     ctx.setLineDash([]);
     const tag = shortName(d);
+    const zy = top + height / 2;
+    if (tag && nearPrice(zy) && nearPriceLabels >= 1) return;
     if (height >= 11 && x2 - x1 >= 52 && tag) {
       ctx.font = "600 9px Cairo, system-ui, sans-serif";
       const tw = ctx.measureText(tag).width + 6;
       const ty = top + 1;
       if (free(x1 + 2, ty, tw, 12)) {
+        if (nearPrice(zy)) nearPriceLabels += 1;
         ctx.fillStyle = rgba(stroke, 0.8);
         ctx.textAlign = "left";
         ctx.fillText(tag, x1 + 5, ty + 9);
@@ -538,7 +541,7 @@ function drawOverlay() {
     ctx.setLineDash(dashed ? [4, 3] : []);
     ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
     ctx.setLineDash([]);
-    const tag = d.label || shortName(d);
+    const tag = d.subtype === "equilibrium" ? "" : (d.label || shortName(d));
     if (tag) {
       if (nearPrice(y) && nearPriceLabels >= 2) return;
       ctx.font = "700 10px Cairo, system-ui, sans-serif";
