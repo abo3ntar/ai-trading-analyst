@@ -183,6 +183,26 @@ function revealItems(a) {
   return items.slice(0, REVEAL_MAX_STEPS);
 }
 
+/* clean mode: the chart is the whole product while the analyst works */
+function enterClean() {
+  document.body.classList.add("clean");
+  if (isPhone()) document.body.classList.add("chartfull");
+  closeSheet();
+  const h = $("cleanHandle");
+  if (h) h.hidden = false;
+  setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 60);
+  setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 320);
+}
+
+function exitClean() {
+  document.body.classList.remove("clean");
+  const h = $("cleanHandle");
+  if (h) h.hidden = true;
+  setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 60);
+}
+
+function inClean() { return document.body.classList.contains("clean"); }
+
 function startReveal(a, onDone) {
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
   const items = revealItems(a);
@@ -191,6 +211,7 @@ function startReveal(a, onDone) {
   items.forEach((d, i) => indexById.set(d.id, i));
   reveal = { items, indexById, i: 0, p: 0, lastTs: null, onDone };
   tip = null;
+  enterClean();
   clearDrawLog();
   logDrawLine("ماشي، هبدأ أحلل وأرسم قدامك…", true);
   logDrawLine(revealLine(items[0]));
@@ -888,6 +909,7 @@ function showToast(text) {
 }
 
 function copyPriceAt(ev) {
+  if (inClean()) { exitClean(); return; }
   if (!hitTags.length) return;
   const el = $("chartHost") || overlay;
   if (!el) return;
@@ -1054,6 +1076,8 @@ function addMessage(kind, text, meta) {
 }
 
 function bindEvents() {
+  const cleanBtn = $("cleanHandle");
+  if (cleanBtn) cleanBtn.onclick = (e) => { e.stopPropagation(); exitClean(); };
   $("symBtn").onclick = () => ($("symMenu").hidden ? openSymbolMenu() : closeSymbolMenu());
   $("symSearch").oninput = (e) => renderSymbolMenu(e.target.value);
   document.addEventListener("click", (e) => {

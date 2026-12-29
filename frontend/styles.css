@@ -507,3 +507,40 @@ body.chartfull .mtf-sentence { display: none; }
   border-radius: 10px; padding: 6px 12px; pointer-events: none; line-height: 1.5; }
 body.theme-light .draw-caption { background: rgba(255,255,255,.9); }
 .draw-caption[hidden] { display: none; }
+
+/* ---------------------------------------------------------- clean mode
+   The reference is a naked chart: candles, thin lines, a few letters. While the
+   analyst is drawing, every piece of chrome leaves the screen and the chart
+   takes it. Nothing is removed, it is one tap away. */
+body.clean .topbar,
+body.clean .chart-toolbar,
+body.clean .draw-rail,
+body.clean .mtf-bar,
+body.clean .mtf-sentence,
+body.clean .freshness,
+body.clean .chart-legend,
+body.clean .assistant,
+body.clean .assistant-fab,
+body.clean .theme-panel { display: none !important; }
+body.clean #app { padding: 0; }
+body.clean .stage { grid-template-columns: minmax(0, 1fr); gap: 0; }
+body.clean .chart-wrap {
+  position: fixed; inset: 0; z-index: 40;
+  border: 0; border-radius: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+body.clean .draw-caption {
+  bottom: 22px; font-size: 12px; font-weight: 600;
+  background: rgba(6, 9, 14, .62); border: 0; border-radius: 999px;
+  padding: 5px 14px; color: var(--text);
+}
+.clean-handle {
+  position: absolute; top: 10px; inset-inline-start: 10px; z-index: 45;
+  font-family: inherit; font-size: 11px; color: var(--muted);
+  background: rgba(8, 11, 17, .55); border: 1px solid rgba(255,255,255,.08);
+  border-radius: 999px; padding: 4px 11px; opacity: .55;
+  transition: opacity .15s ease;
+}
+.clean-handle:active, .clean-handle:hover { opacity: 1; }
+body.theme-light .clean-handle { background: rgba(255,255,255,.7); border-color: rgba(0,0,0,.08); }
+.clean-handle[hidden] { display: none; }
