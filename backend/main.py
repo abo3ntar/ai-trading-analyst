@@ -191,7 +191,8 @@ def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
             cand.sort(key=lambda d: abs(mid(d) - price))
         keep.extend(cand[:n])
 
-    pick(["ob"])
+    # a breaker or a mitigation block is still "the strong block" on that frame
+    pick(["ob", "breaker", "mitigation", "po"])
     pick(["bos", "choch"], newest=True)
     pick(["bsl", "ssl"])
     pick(["equilibrium"])

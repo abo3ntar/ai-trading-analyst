@@ -1260,6 +1260,11 @@ async function runCommand(text) {
       if (state.voiceOn) speak(reply);
       return;
     }
+    if (data.walk && data.walk.length > 1) {
+      state.hiddenDrawings = new Set();
+      runWalk(data.walk, reply);
+      return;
+    }
     if (data.analysis) {
       state.hiddenDrawings = new Set();
       applyAnalysis(data.analysis);
@@ -1293,6 +1298,46 @@ async function runCommand(text) {
 }
 
 function sendChat(text) { return runCommand(text); }
+
+/* the top-down walk: big frame first, then down, entry last */
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function revealStep(a) {
+  return new Promise((resolve) => {
+    const started = startReveal(a, () => resolve());
+    if (!started) resolve();
+  });
+}
+
+function speakWait(text) {
+  return new Promise((resolve) => {
+    if (!state.voiceOn) { setTimeout(resolve, 1200); return; }
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    try { speak(text, { onend: finish }); } catch (e) { finish(); }
+    setTimeout(finish, 16000);
+  });
+}
+
+async function runWalk(steps, finalReply) {
+  enterClean();
+  clearDrawLog();
+  for (const step of steps) {
+    if (step.tf && step.tf !== state.tf) { state.tf = step.tf; updateTfRow(); }
+    applyAnalysis(step.analysis);
+    await wait(650);
+    await revealStep(step.analysis);
+    await speakWait(step.narration_ar);
+    addMessage("bot", step.narration_ar);
+    await wait(350);
+  }
+  if (finalReply) {
+    addMessage("bot", finalReply);
+    scrollChat(true);
+    if (state.voiceOn) speak(finalReply);
+  }
+  state.busy = false;
+}
 
 /* ------------------------------------------------------------------ voice */
 let recognition = null;

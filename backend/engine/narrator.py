@@ -210,11 +210,13 @@ def frame_line(a: Dict[str, Any], is_entry: bool = False) -> str:
     ev = st.get("last_event")
     if ev:
         parts.append("آخر %s عند %s" % ("كسر هيكل" if ev.get("type") == "BOS" else "تغير طابع", fmt(ev.get("level"), d)))
-    obs = [x for x in (a.get("drawings") or []) if x.get("kind") == "zone" and x.get("subtype") == "ob"]
+    block_types = {"ob": "بلوك أوامر", "breaker": "بريكـر", "mitigation": "بلوك تعويضي", "po": "منطقة اهتمام"}
+    obs = [x for x in (a.get("drawings") or [])
+           if x.get("kind") == "zone" and x.get("subtype") in block_types]
     if obs:
         ob = obs[0]
         lo, hi = sorted([ob.get("price_from") or 0, ob.get("price_to") or 0])
-        parts.append("وأقوى بلوك أوامر بين %s و %s" % (fmt(lo, d), fmt(hi, d)))
+        parts.append("وأقوى %s بين %s و %s" % (block_types.get(ob.get("subtype"), "منطقة"), fmt(lo, d), fmt(hi, d)))
     else:
         lv = a.get("levels") or {}
         near = lv.get("nearest_above") or lv.get("nearest_below")
