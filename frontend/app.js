@@ -431,8 +431,8 @@ function drawOverlay() {
     const prev = coords[coords.length - 2];
     if (last.x < rightEdge - 6 && last.x !== prev.x) {
       const slope = (last.y - prev.y) / (last.x - prev.x);
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = rgba(stroke, 0.32);
+      ctx.setLineDash([2, 4]);
+      ctx.strokeStyle = rgba(stroke, 0.22);
       ctx.beginPath();
       ctx.moveTo(last.x, last.y);
       ctx.lineTo(rightEdge, last.y + slope * (rightEdge - last.x));

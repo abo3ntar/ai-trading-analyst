@@ -394,7 +394,7 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
         for lv in deduped:
             if lv.get("kind") == "level" and lv.get("subtype") in ("bsl", "ssl"):
                 for sw in sweeps:
-                    if abs(float(lv.get("price_from") or 0) - float(sw.get("price_from") or 0)) <= price * 0.0025:
+                    if abs(float(lv.get("price_from") or 0) - float(sw.get("price_from") or 0)) <= price * 0.006:
                         drop.add(id(lv))
                         break
         deduped = [d for d in deduped if id(d) not in drop]
