@@ -184,12 +184,15 @@ function drawOverlay() {
 
   const DEAD = ["invalidated", "filled", "inverted"];
   const visible = a.drawings.filter((d) => !state.hiddenModules.has(d.module) && !state.hiddenDrawings.has(d.id));
-  // old, dead zones are noise on the live chart; they stay in the API for the panel
+  // live zones first; a few of the newest dead ones stay on the chart, faded,
+  // so a fresh symbol is never an empty screen
   const live = visible.filter((d) => !DEAD.includes(d.status));
-  const zones = live.filter((d) => d.kind === "zone");
-  const lines = live.filter((d) => d.kind === "level" || d.kind === "trendline");
-  const labels = live.filter((d) => d.kind === "label" && d.subtype !== "sweep").slice(-3)
-    .concat(live.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
+  const dead = visible.filter((d) => DEAD.includes(d.status)).slice(0, 7);
+  const shown = live.concat(dead);
+  const zones = shown.filter((d) => d.kind === "zone");
+  const lines = shown.filter((d) => d.kind === "level" || d.kind === "trendline");
+  const labels = shown.filter((d) => d.kind === "label" && d.subtype !== "sweep").slice(-3)
+    .concat(shown.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
 
   zones.forEach((d) => {
     const y1 = yOf(d.price_to);
@@ -204,12 +207,13 @@ function drawOverlay() {
     x1 = Math.max(0, x1);
     const top = Math.min(y1, y2);
     const height = Math.max(2, Math.abs(y2 - y1));
-    const faded = d.status === "mitigated" || d.status === "partial";
+    const isDead = DEAD.includes(d.status);
+    const faded = isDead || d.status === "mitigated" || d.status === "partial";
     const soft = d.module === "sessions" ? 0.5 : 1;
-    ctx.fillStyle = rgba(d.color, (faded ? 0.05 : 0.12) * soft);
-    ctx.strokeStyle = rgba(d.color, (faded ? 0.26 : 0.6) * soft);
+    ctx.fillStyle = rgba(d.color, (faded ? 0.055 : 0.13) * soft);
+    ctx.strokeStyle = rgba(d.color, (faded ? 0.25 : 0.65) * soft);
     ctx.lineWidth = 1;
-    ctx.setLineDash(["active", "confirmed", "partial"].includes(d.status) ? [] : [4, 3]);
+    ctx.setLineDash(["active", "confirmed"].includes(d.status) ? [] : [4, 3]);
     roundRect(ctx, x1, top, Math.max(3, x2 - x1), height, 3);
     ctx.fill();
     ctx.stroke();
