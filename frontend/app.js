@@ -731,6 +731,15 @@ function describeModule(key, showing) {
 async function runCommand(text) {
   if (!text || !text.trim()) return;
   addMessage("user", text);
+  if (/رسوماتي|رسوماتى/.test(text) && /امسح|شيل|نضف/.test(text)) {
+    const before = userDrawings.length;
+    userDrawings = userDrawings.filter((d) => d.sym && d.sym !== state.symbol);
+    udSave();
+    scheduleRedraw();
+    addMessage("bot", `مسحت ${before - userDrawings.length} رسمة من رسوماتك على ${symLabel()}. رسومات المحرك زي ما هي.`);
+    scrollChat(true);
+    return;
+  }
   scrollChat(true);
   if (state.busy) {
     addMessage("sys", "في طلب شغال دلوقتي، استنى ثانية وابعت تاني.");
@@ -890,6 +899,23 @@ function initUserDrawings() {
   setTool(null);
 }
 
+function udPrompt(label, def, cb) {
+  const host = $("chartHost");
+  const box = document.createElement("div");
+  box.className = "ud-prompt";
+  box.innerHTML = `<label>${label}</label><input type="text" inputmode="decimal" /><button type="button">تم</button>`;
+  host.appendChild(box);
+  const input = box.querySelector("input");
+  input.value = def;
+  const done = (ok) => { const v = input.value; box.remove(); if (ok) cb(v); };
+  box.querySelector("button").onclick = () => done(true);
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); done(true); }
+    if (e.key === "Escape") { e.preventDefault(); done(false); }
+  };
+  setTimeout(() => { input.focus(); input.select(); }, 20);
+}
+
 function setTool(t) {
   userTool = t;
   if (t !== "select") udSelectedId = null;
@@ -912,10 +938,9 @@ function buildDrawRail() {
         udSelectedId = null;
         udSave();
         scheduleRedraw();
-      } else if (confirm("مفيش رسمة محددة. أمسح كل رسوماتك على الرمز ده؟")) {
-        userDrawings = userDrawings.filter((d) => d.sym && d.sym !== state.symbol);
-        udSave();
-        scheduleRedraw();
+      } else {
+        addMessage("sys", "اختار رسمة الأول (أداة المؤشر) أو اكتب «امسح رسوماتي».");
+        scrollChat(true);
       }
       return;
     }
@@ -987,14 +1012,15 @@ function udPointerDown(ev) {
   }
 
   if (userTool === "text") {
-    const text = prompt("اكتب الملاحظة:", "ملاحظة");
-    if (text) {
-      userDrawings.push({ id: "ud" + Date.now(), type: "text", sym: state.symbol,
-                          t1: c.t, p1: c.p, text: text.slice(0, 60), color: UD_COLOR });
-      udSave();
-    }
-    setTool(null);
-    scheduleRedraw();
+    udPrompt("اكتب الملاحظة", "ملاحظة", (text) => {
+      if (text) {
+        userDrawings.push({ id: "ud" + Date.now(), type: "text", sym: state.symbol,
+                            t1: c.t, p1: c.p, text: String(text).slice(0, 60), color: UD_COLOR });
+        udSave();
+      }
+      setTool(null);
+      scheduleRedraw();
+    });
     return;
   }
 
@@ -1033,14 +1059,18 @@ function udPointerUp(ev) {
   const x1 = xOf(d.t1), y1 = yOf(d.p1), x2 = xOf(d.t2), y2 = yOf(d.p2);
   const moved = (x1 != null && x2 != null) ? Math.hypot(x2 - x1, (y2 || 0) - (y1 || 0)) : 0;
   if (d.type !== "hline" && moved < 6) { scheduleRedraw(); setTool(null); return; }
-  if (d.type === "pos") {
-    const lots = parseFloat(prompt("عدد اللوت؟", "0.01") || "0.01");
+  const finish = (lots) => {
     d.lots = isFinite(lots) && lots > 0 ? lots : 0.01;
+    userDrawings.push(d);
+    udSave();
+    setTool(null);
+    scheduleRedraw();
+  };
+  if (d.type === "pos") {
+    udPrompt("اللوت", "0.01", (v) => finish(parseFloat(v)));
+  } else {
+    finish(0.01);
   }
-  userDrawings.push(d);
-  udSave();
-  setTool(null);
-  scheduleRedraw();
 }
 
 function drawUserLayer(xOf, yOf, rightEdge) {
