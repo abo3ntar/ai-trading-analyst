@@ -34,6 +34,69 @@ const state = {
 
 let chart, candleSeries, volumeSeries, overlay, ctx, dpr = 1, redrawQueued = false;
 
+/* ------------------------------------------------------- chart colours
+   Ready themes plus his own picks for candles, background and grid. Saved on
+   the device, so it survives a reload. */
+const THEMES = {
+  dark:  { name: "dark",  label: "داكن",  bg: "#080b11", grid: "#151d2a", up: "#22ab74", down: "#e8564f", text: "#dfe7f3" },
+  light: { name: "light", label: "فاتح",  bg: "#f7f9fd", grid: "#e3e9f3", up: "#0e9f6e", down: "#e02424", text: "#16203a" },
+  navy:  { name: "navy",  label: "كحلي",  bg: "#0b1526", grid: "#17263f", up: "#38d39f", down: "#ff6b6b", text: "#e6eefc" },
+  mono:  { name: "mono",  label: "رمادي", bg: "#101317", grid: "#1d2228", up: "#cfd8e0", down: "#7c8894", text: "#e9eef3" },
+};
+let theme = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem("chartTheme") || "null");
+    if (saved && saved.bg) return saved;
+  } catch (e) {}
+  return Object.assign({}, THEMES.dark);
+})();
+
+function applyTheme() {
+  if (!chart) return;
+  chart.applyOptions({
+    layout: { background: { type: "solid", color: theme.bg }, textColor: theme.text },
+    grid: { vertLines: { color: theme.grid }, horzLines: { color: theme.grid } },
+    rightPriceScale: { borderColor: theme.grid },
+    timeScale: { borderColor: theme.grid },
+  });
+  candleSeries.applyOptions({
+    upColor: theme.up, downColor: theme.down,
+    wickUpColor: theme.up, wickDownColor: theme.down, borderVisible: false,
+  });
+  document.documentElement.style.setProperty("--chart-bg", theme.bg);
+  document.body.classList.toggle("theme-light", theme.name === "light");
+  scheduleRedraw();
+}
+
+function saveTheme() { try { localStorage.setItem("chartTheme", JSON.stringify(theme)); } catch (e) {} }
+
+function buildThemePanel() {
+  const presets = $("themePresets");
+  const colors = $("themeColors");
+  if (!presets || !colors) return;
+  presets.innerHTML = "";
+  Object.values(THEMES).forEach((t) => {
+    const b = document.createElement("button");
+    b.className = "theme-preset" + (theme.name === t.name ? " on" : "");
+    b.innerHTML = '<span class="theme-swatch" style="background:' + t.bg + '"></span>' + t.label;
+    b.onclick = () => { theme = Object.assign({}, t); saveTheme(); buildThemePanel(); applyTheme(); };
+    presets.appendChild(b);
+  });
+  const rows = [["up", "شمعة صاعدة"], ["down", "شمعة هابطة"], ["bg", "الخلفية"], ["grid", "الشبكة"]];
+  colors.innerHTML = "";
+  rows.forEach(([key, label]) => {
+    const row = document.createElement("label");
+    row.className = "theme-row";
+    row.textContent = label;
+    const inp = document.createElement("input");
+    inp.type = "color";
+    inp.value = theme[key];
+    inp.oninput = () => { theme[key] = inp.value; theme.name = "custom"; saveTheme(); applyTheme(); };
+    row.appendChild(inp);
+    colors.appendChild(row);
+  });
+}
+
 /* ------------------------------------------------------- staged reveal
    He asked to watch the analysis being drawn, the way a human analyst draws
    on TradingView: one element at a time, a pen moving to it, one short Arabic
@@ -160,6 +223,10 @@ async function boot() {
   buildSuggestions();
   bindEvents();
   initChart();
+  buildThemePanel();
+  applyTheme();
+  // on a phone the chart is the screen; the analyst is one tap away
+  if (isPhone()) { document.body.classList.add("chartfull"); closeSheet(); }
   initUserDrawings();
   registerServiceWorker();
   startAutoRefresh();
@@ -833,11 +900,22 @@ function bindEvents() {
   };
   $("assistantFab").onclick = openSheet;
   $("btnExpand").onclick = () => {
-    const on = document.body.classList.toggle("immersive");
+    const on = document.body.classList.toggle("chartfull");
     $("btnExpand").setAttribute("aria-pressed", String(on));
     $("btnExpand").title = on ? "رجّع الشريط" : "الشارت بكامل الشاشة";
-    setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 60);
+    if (on) closeSheet();
+    setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 80);
   };
+  const themeBtn = $("btnTheme");
+  if (themeBtn) {
+    themeBtn.onclick = () => {
+      const p = $("themePanel");
+      p.hidden = !p.hidden;
+      themeBtn.setAttribute("aria-expanded", String(!p.hidden));
+    };
+  }
+  const reset = $("themeReset");
+  if (reset) reset.onclick = () => { theme = Object.assign({}, THEMES.dark); saveTheme(); buildThemePanel(); applyTheme(); };
   $("btnClosePanel").onclick = closeSheet;
   $("btnVoice").onclick = () => {
     state.voiceOn = !state.voiceOn;
@@ -1017,18 +1095,46 @@ function startListening() {
   recognition.start();
 }
 
+/* Voice: the old one sounded tired and nasal. Prefer a female Egyptian voice,
+   then any Egyptian voice, then the most natural-sounding Arabic voice the
+   device has, and slow it down a touch so it reads calmly. */
+const VOICE_PREFS = ["laila", "salma", "zeina", "hoda", "amany", "mariam", "nora", "shakir", "hala", "sana"];
+
+function pickArabicVoice() {
+  const voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+  const ar = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith("ar"));
+  if (!ar.length) return null;
+  const score = (v) => {
+    const name = (v.name || "").toLowerCase();
+    const lang = (v.lang || "").toLowerCase();
+    let n = 0;
+    const pref = VOICE_PREFS.findIndex((p) => name.includes(p));
+    if (pref >= 0) n += 40 - pref;
+    if (lang === "ar-eg") n += 20;
+    else if (lang.startsWith("ar-sa") || lang.startsWith("ar-ae")) n += 8;
+    if (/female|woman|هدى|ليلى|سلمى/.test(name)) n += 6;
+    if (/maged|male/.test(name)) n -= 12;
+    if (v.localService) n += 2;
+    return n;
+  };
+  return ar.slice().sort((a, b) => score(b) - score(a))[0];
+}
+
 function speak(text) {
   if (!window.speechSynthesis) return;
   const clean = text.replace(/[*#_]/g, "").replace(/\n+/g, ". ");
   const utter = new SpeechSynthesisUtterance(clean);
   utter.lang = "ar-EG";
-  const voices = window.speechSynthesis.getVoices();
-  const arVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("ar"));
-  if (arVoice) utter.voice = arVoice;
-  utter.rate = 1.02;
-  utter.pitch = 1;
+  const voice = pickArabicVoice();
+  if (voice) { utter.voice = voice; utter.lang = voice.lang || "ar-EG"; }
+  utter.rate = 0.94;
+  utter.pitch = 1.02;
+  utter.volume = 1;
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(utter);
+}
+if (window.speechSynthesis) {
+  window.speechSynthesis.onvoiceschanged = () => { pickArabicVoice(); };
 }
 
 /* --------------------------------------------------- his own drawings ---- */

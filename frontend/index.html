@@ -69,10 +69,20 @@
           </button>
           <button class="tool-btn" id="btnClear" title="امسح الرسومات">امسح</button>
           <button class="tool-btn" id="btnFit" title="ظبط الشارت">ظبط</button>
+          <button class="tool-btn" id="btnTheme" title="ألوان الشارت" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5v17" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/><circle cx="16" cy="16" r="1.6" fill="currentColor"/></svg>
+          </button>
           <button class="tool-btn only-mobile" id="btnExpand" title="الشارت بكامل الشاشة" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
         </div>
+      </div>
+
+      <div class="theme-panel" id="themePanel" hidden>
+        <div class="theme-head">ألوان الشارت</div>
+        <div class="theme-presets" id="themePresets"></div>
+        <div class="theme-colors" id="themeColors"></div>
+        <button class="theme-reset" id="themeReset">رجّع الافتراضي</button>
       </div>
 
       <div class="chart-host" id="chartHost">

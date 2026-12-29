@@ -321,8 +321,18 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     if len(breaks) > 6:
         keep = [d for d in keep if d not in breaks]
         keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-6:])
-    keep.sort(key=lambda d: (d.get("t_from") or 0))
-    return keep
+    # internal and external structure both catch the same break: draw it once
+    seen = set()
+    deduped = []
+    for d in sorted(keep, key=lambda x: (x.get("t_from") or 0), reverse=True):
+        if d.get("kind") in ("level", "label") and d.get("subtype") in ("bos", "choch"):
+            key = (d["subtype"], round(float(d.get("price_from") or 0), 3), d.get("direction"))
+            if key in seen:
+                continue
+            seen.add(key)
+        deduped.append(d)
+    deduped.sort(key=lambda d: (d.get("t_from") or 0))
+    return deduped
 
 
 def _mtf_note(b: Dict[str, Any]) -> str:
