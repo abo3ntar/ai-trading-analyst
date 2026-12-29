@@ -270,7 +270,7 @@ button { font-family: inherit; color: inherit; }
 
 /* ---------- assistant ---------- */
 .assistant {
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto;
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   background: linear-gradient(180deg, var(--panel), #0c1119);
   border: 1px solid var(--line); border-radius: var(--radius);
   overflow: hidden; min-height: 0;
