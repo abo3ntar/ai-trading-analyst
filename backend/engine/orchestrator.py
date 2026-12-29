@@ -378,6 +378,12 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
         deduped.append(d)
     deduped.sort(key=lambda d: (d.get("t_from") or 0))
 
+    # one sweep per chart: three "SWEEP" tags at three wicks read as noise
+    sweeps_all = [d for d in deduped if d.get("label") == "SWEEP"]
+    if len(sweeps_all) > 1:
+        sweeps_all.sort(key=lambda d: abs(float(d.get("price_from") or 0) - price))
+        drop = set(id(x) for x in sweeps_all[1:])
+        deduped = [d for d in deduped if id(d) not in drop]
     # a sweep already names the level it took: the level tag underneath it is a second label on one price
     sweeps = [d for d in deduped if d.get("label") == "SWEEP"]
     if sweeps:
@@ -388,6 +394,19 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
                     if abs(float(lv.get("price_from") or 0) - float(sw.get("price_from") or 0)) <= price * 0.0025:
                         drop.add(id(lv))
                         break
+        deduped = [d for d in deduped if id(d) not in drop]
+
+    # the same break caught on two swings is one break: fold repeats inside a hair of each other
+    seen_break = []
+    drop = set()
+    for d in sorted(deduped, key=lambda x: x.get("t_from") or 0, reverse=True):
+        if d.get("kind") in ("level", "label") and d.get("subtype") in ("bos", "choch"):
+            px = float(d.get("price_from") or 0)
+            if any(abs(px - p2) <= price * 0.002 for p2 in seen_break):
+                drop.add(id(d))
+            else:
+                seen_break.append(px)
+    if drop:
         deduped = [d for d in deduped if id(d) not in drop]
 
     # nothing stacks at the price line: two tags in the neighbourhood, the rest lives in the panel
