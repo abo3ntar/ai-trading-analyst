@@ -161,7 +161,6 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             })
         return out
 
-    add(volume_profile(candles), "volume")
 
     def add(items: List[Dict[str, Any]], module: str) -> None:
         if module not in enabled:
@@ -306,6 +305,8 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 
     nearest_above = liq["nearest_above"]
     nearest_below = liq["nearest_below"]
+
+    add(volume_profile(candles), "volume")
 
     drawings = finalize(drawings, price, last_t)
 
