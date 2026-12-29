@@ -209,9 +209,17 @@ def frame_line(a: Dict[str, Any], is_entry: bool = False) -> str:
     st = a.get("structure") or {}
     bias = bias_word(st.get("trend", "ranging"))
     parts: List[str] = ["على فريم %s الاتجاه %s" % (tf_name, bias)]
-    ev = st.get("last_event")
-    if ev:
-        parts.append("آخر %s عند %s" % ("كسر هيكل" if ev.get("type") == "BOS" else "تغير طابع", fmt(ev.get("level"), d)))
+    # the story is the sequence of breaks, not the letters on the pivots: a BOS
+    # continues the move, a CHoCH is where it turned
+    evs = st.get("events") or []
+    seq = evs[-2:] if len(evs) >= 2 else evs[-1:]
+    if seq:
+        said = []
+        for e in seq:
+            word = "كسر هيكل" if e.get("type") == "BOS" else "تغير طابع"
+            said.append("%s %s عند %s" % (word, "صاعد" if e.get("direction") == "bull" else "هابط",
+                                          fmt(e.get("level"), d)))
+        parts.append("و" + "، وبعده ".join(said))
     block_types = {"ob": "بلوك أوامر", "breaker": "بريكـر", "mitigation": "بلوك تعويضي", "po": "منطقة اهتمام"}
     obs = [x for x in (a.get("drawings") or [])
            if x.get("kind") == "zone" and x.get("subtype") in block_types]
