@@ -170,6 +170,39 @@ def _walk_frames(entry_tf: str, wanted: List[str]) -> List[str]:
     return (frames + [entry_tf])[:4]
 
 
+def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
+    """One frame, one story: the strong block, the break, the liquidity, the EQ.
+
+    A walkthrough frame carrying nineteen marks is exactly what he objected to.
+    The entry frame keeps the few extra pieces the trade needs.
+    """
+    price = a.get("price") or 0
+    drawings = a.get("drawings") or []
+    mid = lambda d: ((d.get("price_from") or 0) + (d.get("price_to") or d.get("price_from") or 0)) / 2
+    keep: List[Dict[str, Any]] = []
+
+    def pick(subtypes: List[str], newest: bool = False, n: int = 1) -> None:
+        cand = [d for d in drawings if d.get("subtype") in subtypes]
+        if not cand:
+            return
+        if newest:
+            cand.sort(key=lambda d: d.get("t_from") or 0, reverse=True)
+        else:
+            cand.sort(key=lambda d: abs(mid(d) - price))
+        keep.extend(cand[:n])
+
+    pick(["ob"])
+    pick(["bos", "choch"], newest=True)
+    pick(["bsl", "ssl"])
+    pick(["equilibrium"])
+    if is_entry:
+        pick(["ote"])
+        pick(["fvg"])
+        pick(["entry", "invalidation"], newest=True, n=2)
+    a["drawings"] = keep
+    return a
+
+
 class ChatIn(BaseModel):
     message: str
     symbol: str = "XAUUSD"
