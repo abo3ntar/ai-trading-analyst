@@ -1294,7 +1294,7 @@ function startListening(auto) {
   }
   if (listening) { recognition.stop(); return; }
   // talking over it: his voice wins over the speaker
-  if (window.speechSynthesis && window.speechSynthesis.speaking) window.speechSynthesis.cancel();
+  stopTts();
   recognition = new SR();
   recognition.lang = "ar-EG";
   recognition.interimResults = false;
@@ -1360,24 +1360,62 @@ function pickArabicVoice() {
   return ar.slice().sort((a, b) => score(b) - score(a))[0];
 }
 
-/* In a conversation the voice reads the same short lines the pen draws, and
-   never queues behind itself: if a line is still being spoken, the newer one
-   wins the screen instead of the speaker. */
-function speakLine(text) {
-  if (!window.speechSynthesis) return;
-  if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
-  const clean = text.replace(/[*#_]/g, "").replace(/\n+/g, ". ").trim();
-  if (!clean) return;
+/* Voice out. The server speaks Egyptian Arabic with a free Microsoft Edge
+   voice, so the page does not depend on the device shipping an Arabic voice
+   (Chrome on desktop usually ships none). A device voice is the fallback and
+   text the last resort: nothing here can throw into the analysis path. */
+let ttsAudio = null;
+let ttsSeq = 0;
+
+function stopTts() {
+  ttsSeq += 1;
+  if (ttsAudio) { try { ttsAudio.pause(); } catch (e) {} ttsAudio = null; }
+  if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+  setTalking(null);
+}
+
+function isSpeaking() {
+  return (ttsAudio && !ttsAudio.paused) ||
+    !!(window.speechSynthesis && window.speechSynthesis.speaking);
+}
+
+function speakServer(text, onDone) {
+  const clean = (text || "").replace(/[*#_]/g, "").replace(/\n+/g, ". ").trim().slice(0, 380);
+  if (!clean) { if (onDone) onDone(); return; }
+  const seq = ++ttsSeq;
+  fetch("/api/tts?text=" + encodeURIComponent(clean)).then((r) => {
+    if (!r.ok) throw new Error("tts " + r.status);
+    return r.blob();
+  }).then((blob) => {
+    if (seq !== ttsSeq) return;
+    const audio = new Audio(URL.createObjectURL(blob));
+    ttsAudio = audio;
+    audio.onplay = () => setTalking("speaking");
+    audio.onended = () => { if (seq === ttsSeq) { setTalking(null); ttsAudio = null; if (onDone) onDone(); } };
+    audio.onerror = () => { if (seq === ttsSeq) { setTalking(null); ttsAudio = null; speakDevice(clean, onDone); } };
+    audio.play().catch(() => { if (seq === ttsSeq) { setTalking(null); ttsAudio = null; speakDevice(clean, onDone); } });
+  }).catch(() => { if (seq === ttsSeq) speakDevice(clean, onDone); });
+}
+
+function speakDevice(clean, onDone) {
+  if (!window.speechSynthesis) { if (onDone) onDone(); return; }
   const utter = new SpeechSynthesisUtterance(clean);
   utter.lang = "ar-EG";
   const voice = pickArabicVoice();
   if (voice) { utter.voice = voice; utter.lang = voice.lang || "ar-EG"; }
-  utter.rate = 1.0;
-  utter.pitch = 1.02;
+  utter.rate = 0.98;
   utter.onstart = () => setTalking("speaking");
-  utter.onend = () => setTalking(null);
-  utter.onerror = () => setTalking(null);
-  window.speechSynthesis.speak(utter);
+  utter.onend = () => { setTalking(null); if (onDone) onDone(); };
+  utter.onerror = () => { setTalking(null); if (onDone) onDone(); };
+  try { window.speechSynthesis.speak(utter); } catch (e) { setTalking(null); if (onDone) onDone(); }
+}
+
+/* In a conversation the voice reads the same short lines the pen draws, and
+   never queues behind itself: if a line is still being spoken, the newer one
+   wins the screen instead of the speaker. */
+function speakLine(text) {
+  if (isSpeaking()) return;
+  speakServer(text, null);
 }
 
 function setTalking(kind) {
@@ -1402,21 +1440,8 @@ function resumeListening() {
 }
 
 function speak(text, opts) {
-  if (!window.speechSynthesis) { if (opts && opts.onend) opts.onend(); return; }
-  if (!window.speechSynthesis) return;
-  const clean = text.replace(/[*#_]/g, "").replace(/\n+/g, ". ");
-  const utter = new SpeechSynthesisUtterance(clean);
-  utter.lang = "ar-EG";
-  const voice = pickArabicVoice();
-  if (voice) { utter.voice = voice; utter.lang = voice.lang || "ar-EG"; }
-  utter.rate = 0.94;
-  utter.pitch = 1.02;
-  utter.volume = 1;
-  utter.onstart = () => setTalking("speaking");
-  utter.onend = () => { setTalking(null); resumeListening(); };
-  utter.onerror = () => { setTalking(null); resumeListening(); };
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utter);
+  stopTts();
+  speakServer(text, () => { if (opts && opts.onend) opts.onend(); resumeListening(); });
 }
 if (window.speechSynthesis) {
   window.speechSynthesis.onvoiceschanged = () => { pickArabicVoice(); };

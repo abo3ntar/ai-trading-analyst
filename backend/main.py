@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -191,6 +191,47 @@ def _apply_model_intent(parsed: Dict[str, Any], body: "ChatIn") -> Dict[str, Any
         said = re.sub(r"^\s*فهمت\s*[:،]?\s*", "", llm["understood_ar"]).strip()
         parsed["understood_ar"] = "فهمت: " + said
     return parsed
+
+
+# ---------------------------------------------------------------- voice out
+# The device voice is a lottery: Chrome on desktop often ships no Arabic voice
+# at all, and the phones differ. A free Microsoft Edge voice speaks Egyptian
+# Arabic properly and needs no key, so the server does the talking and the
+# browser only plays the file. If this fails, the page falls back to its own
+# speechSynthesis, and then to text.
+TTS_VOICE = os.environ.get("TTS_VOICE", "ar-EG-SalmaNeural")
+TTS_FALLBACK_VOICE = os.environ.get("TTS_FALLBACK_VOICE", "ar-SA-ZariyahNeural")
+TTS_DIR = os.path.join(os.environ.get("DATA_DIR", "/tmp/ai-trading-analyst"), "tts")
+
+
+@app.get("/api/tts")
+def tts(text: str = Query(..., min_length=1, max_length=400)) -> Any:
+    """Arabic speech for one short line. Cached on disk by the text itself."""
+    import hashlib
+
+    clean = re.sub(r"[*#_]", "", text).strip()
+    if not clean:
+        raise HTTPException(status_code=400, detail="empty")
+    key = hashlib.sha1((TTS_VOICE + "|" + clean).encode("utf-8")).hexdigest()[:24]
+    os.makedirs(TTS_DIR, exist_ok=True)
+    path = os.path.join(TTS_DIR, key + ".mp3")
+    if not os.path.exists(path) or os.path.getsize(path) < 512:
+        try:
+            import asyncio
+
+            import edge_tts
+
+            async def _save(voice: str, out: str) -> None:
+                await edge_tts.Communicate(clean, voice).save(out)
+
+            try:
+                asyncio.run(_save(TTS_VOICE, path))
+            except Exception:
+                asyncio.run(_save(TTS_FALLBACK_VOICE, path))
+        except Exception:
+            raise HTTPException(status_code=503, detail="tts unavailable")
+    return FileResponse(path, media_type="audio/mpeg",
+                        headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/api/intent/status")
