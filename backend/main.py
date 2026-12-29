@@ -327,6 +327,12 @@ def chat(body: ChatIn) -> Any:
                 "tf": tf, "action": {"type": "clear"}}
 
     wanted_frames = parsed.get("frames") or [tf]
+    # when he names several frames the entry is the finest one he named, not
+    # whichever frame the model happened to fill in: the walk has to end there
+    finest = [f for f in (list(wanted_frames) + [tf]) if f in TF_RANK]
+    if finest:
+        tf = min(finest, key=lambda f: TF_RANK[f])
+        parsed["tf"] = tf
     try:
         data, source, warnings = provider.fetch_bundle(target_symbol["symbol"], tf,
                                                        orchestrator.MTF_FRAMES + wanted_frames)
