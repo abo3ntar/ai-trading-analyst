@@ -54,6 +54,16 @@ def _norm(text: str) -> str:
     return t
 
 
+def _norm_aliases(table):
+    """Normalise the alias side too, so «السيولة» matches a message typed «السيوله»."""
+    return [(key, [_norm(a) for a in aliases]) for key, aliases in table]
+
+
+_SYMBOLS = _norm_aliases(SYMBOL_ALIASES)
+_TFS = _norm_aliases(TF_ALIASES)
+_MODULES = _norm_aliases(MODULE_ALIASES)
+
+
 def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
     raw = message.strip()
     t = _norm(raw)
@@ -65,21 +75,21 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
         return intent
 
     # symbol
-    for sym, aliases in SYMBOL_ALIASES:
+    for sym, aliases in _SYMBOLS:
         if any(a in t for a in aliases):
             intent["symbol"] = sym
             intent["symbol_changed"] = True
             break
 
     # timeframe
-    for tf, aliases in TF_ALIASES:
+    for tf, aliases in _TFS:
         if any(a in t for a in aliases):
             intent["tf"] = tf
             intent["tf_changed"] = True
             break
 
     # module focus
-    for mod, aliases in MODULE_ALIASES:
+    for mod, aliases in _MODULES:
         if any(a in t for a in aliases):
             intent["module"] = mod
             break
@@ -97,7 +107,7 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
         intent["intent"] = "show_module"
     elif any(k in t for k in ["امسح الرسومات", "اخفي", "خفي", "hide"]):
         intent["intent"] = "hide"
-    elif intent["symbol_changed"] and not any(k in t for k in ["حلل", "تحليل", "analyze", "رأيك", "رايك"]):
+    elif intent.get("symbol_changed") and not any(k in t for k in ["حلل", "تحليل", "analyze", "رأيك", "رايك"]):
         intent["intent"] = "switch"
     else:
         intent["intent"] = "analyze"
