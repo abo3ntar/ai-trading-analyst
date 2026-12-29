@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from .backtest import engine as backtest_engine
 from .backtest import store as journal
 from .data import provider, symbols
-from .engine import commands, narrator, orchestrator
+from .engine import commands, intent_llm, narrator, orchestrator
 
 APP_VERSION = "0.1.0"
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend")
@@ -150,10 +150,62 @@ class ChatIn(BaseModel):
     tf: str = "15m"
 
 
+def _apply_model_intent(parsed: Dict[str, Any], body: "ChatIn") -> Dict[str, Any]:
+    """Let the free-model chain steer the order when it answers and validates."""
+    llm = intent_llm.understand(body.message)
+    if not llm.get("intent"):
+        parsed["intent_source"] = "rules"
+        parsed["model_note_ar"] = llm.get("note_ar")
+        return parsed
+    action = llm["intent"]
+    parsed["intent_source"] = llm.get("provider") or "model"
+    if action in ("clear", "hide"):
+        parsed["intent"] = action
+    elif action == "explain":
+        parsed["intent"] = "explain"
+    elif action in ("signal", "compare", "show_module"):
+        parsed["intent"] = action
+    if llm.get("frames"):
+        parsed["frames"] = llm["frames"]
+        parsed["tf"] = llm["frames"][0]
+        parsed["tf_changed"] = llm["frames"][0] != body.tf
+    if llm.get("modules"):
+        parsed["modules"] = llm["modules"]
+        parsed["module"] = llm["modules"][0]
+    sym = llm.get("symbol")
+    if sym and sym in symbols.BY_SYMBOL:
+        parsed["symbol"] = sym
+        parsed["symbol_changed"] = sym != body.symbol
+    if llm.get("understood_ar"):
+        parsed["understood_ar"] = "فهمت: " + llm["understood_ar"].replace("فهمت:", "").strip()
+    return parsed
+
+
+@app.get("/api/intent/status")
+def intent_status() -> Dict[str, Any]:
+    """Which free providers are configured and how much of today's cap is used."""
+    return intent_llm.status()
+
+
+class IntentIn(BaseModel):
+    message: str
+
+
+@app.post("/api/intent")
+def intent_preview(body: IntentIn) -> Dict[str, Any]:
+    """Read a sentence without touching the chart: what did the layer understand?"""
+    llm = intent_llm.understand(body.message)
+    rules = commands.parse(body.message, "XAUUSD", "15m")
+    return {"model": llm, "rules": {"intent": rules.get("intent"), "frames": rules.get("frames"),
+                                    "modules": rules.get("modules"), "symbol": rules.get("symbol"),
+                                    "understood_ar": rules.get("understood_ar")}}
+
+
 @app.post("/api/chat")
 def chat(body: ChatIn) -> Any:
     inst = symbols.get(body.symbol)
     parsed = commands.parse(body.message, inst["symbol"], body.tf)
+    parsed = _apply_model_intent(parsed, body)
     target_symbol = symbols.get(parsed["symbol"])
     tf = parsed["tf"]
 
@@ -204,6 +256,7 @@ def chat(body: ChatIn) -> Any:
         "symbol": target_symbol["symbol"],
         "tf": tf,
         "module": parsed.get("module"),
+        "intent_source": parsed.get("intent_source"),
         "analysis": result,
         "action": {"type": "render", "symbol": target_symbol["symbol"], "tf": tf},
     }
