@@ -391,7 +391,9 @@ def _dedupe(drawings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     out: List[Dict[str, Any]] = []
     for d in drawings:
-        if d.get("kind") not in ("zone", "level"):
+        if d.get("kind") not in ("zone", "level") or d.get("module") == "structure":
+            # a break line is a fact about a specific swing, not a band that can
+            # be collapsed with a neighbour: structure is never de-duplicated here
             out.append(d)
             continue
         lo, hi = _band(d)
@@ -493,7 +495,10 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     # internal and external structure both catch the same break: draw it once
     seen = set()
     deduped = []
-    for d in sorted(keep, key=lambda x: (x.get("t_from") or 0), reverse=True):
+    # the break line is the break; the label that shares its price is the tag.
+    # Sort lines first so the line survives and the tag is what gets dropped.
+    for d in sorted(keep, key=lambda x: (0 if x.get("kind") == "level" else 1,
+                                         -(x.get("t_from") or 0))):
         if d.get("kind") in ("level", "label") and d.get("subtype") in ("bos", "choch"):
             key = (d["subtype"], round(float(d.get("price_from") or 0), 3), d.get("direction"))
             if key in seen:
@@ -526,7 +531,7 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     for d in sorted(deduped, key=lambda x: x.get("t_from") or 0, reverse=True):
         if d.get("kind") in ("level", "label") and d.get("subtype") in ("bos", "choch"):
             px = float(d.get("price_from") or 0)
-            if any(abs(px - p2) <= price * 0.002 for p2 in seen_break):
+            if any(abs(px - p2) <= price * 0.0005 for p2 in seen_break):
                 drop.add(id(d))
             else:
                 seen_break.append(px)
@@ -535,8 +540,10 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
 
     # one break story in the price neighbourhood: the newest break wins, older ones live in the panel
     if price:
+        # the tags collapse to one near price; the break lines stay, because each
+        # one is drawn on the level that was broken and that is the story
         near_breaks = [d for d in deduped
-                       if d.get("kind") in ("level", "label")
+                       if d.get("kind") == "label"
                        and d.get("subtype") in ("bos", "choch")
                        and abs(float(d.get("price_from") or 0) - price) <= price * 0.006]
         if len(near_breaks) > 1:
