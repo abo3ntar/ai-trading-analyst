@@ -14,7 +14,11 @@ SYMBOL_ALIASES = [
     ("XAUUSD", ["الذهب", "الدهب", "دهب", "ذهب", "gold", "xauusd", "xau"]),
     ("EURUSD", ["يورو", "اليورو", "eurusd", "eur/usd", "euro"]),
     ("GBPUSD", ["باوند", "الباوند", "استرليني", "الإسترليني", "gbpusd", "cable"]),
-    ("USDJPY", ["دولار ين", "الين", "ين", "usdjpy", "jpy"]),
+    # never a bare "ين": it sits inside «البتكوين» and «فين», and it turned a
+    # question about bitcoin into a dollar/yen chart
+    ("USDJPY", ["دولار ين", "دولار/ين", "الين", "usdjpy", "jpy"]),
+    ("BTCUSD", ["البتكوين", "بتكوين", "بيتكوين", "btcusd", "btc", "bitcoin"]),
+    ("ETHUSD", ["الإيثيريوم", "ايثريوم", "إيثريوم", "الايثريوم", "ethusd", "eth", "ethereum"]),
     ("AUDUSD", ["استرالي", "الأسترالي", "audusd", "aud"]),
     ("USDCAD", ["كندي", "الكندي", "usdcad", "cad"]),
     ("US100", ["ناسداك", "الناسداك", "nasdaq", "us100", "ndx", "nas100"]),
@@ -87,12 +91,15 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
         intent["intent"] = "empty"
         return intent
 
-    # symbol
+    # symbol: the longest alias wins, so «البتكوين» beats «ين» and «داو جونز» beats «داو»
+    best = None
     for sym, aliases in _SYMBOLS:
-        if any(a in t for a in aliases):
-            intent["symbol"] = sym
-            intent["symbol_changed"] = True
-            break
+        for a in aliases:
+            if a and a in t and (best is None or len(a) > best[1]):
+                best = (sym, len(a))
+    if best:
+        intent["symbol"] = best[0]
+        intent["symbol_changed"] = True
 
     # "ربع ساعة" contains "ساعة", so resolve the compound phrases first or the
     # sentence silently switches to the hourly frame

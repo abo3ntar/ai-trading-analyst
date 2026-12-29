@@ -28,6 +28,10 @@ INSTRUMENTS: List[Dict[str, Any]] = [
      "kind": "index", "label_ar": "داو جونز (عقود آجلة)", "digits": 2},
     {"symbol": "SPX500", "name_ar": "S&P 500", "name_en": "S&P 500", "ticker": "ES=F",
      "kind": "index", "label_ar": "ستاندرد آند بورز ٥٠٠ (عقود آجلة)", "digits": 2},
+    {"symbol": "BTCUSD", "name_ar": "البتكوين", "name_en": "Bitcoin", "ticker": "BTC-USD",
+     "kind": "crypto", "label_ar": "البتكوين (سبوت)", "digits": 2},
+    {"symbol": "ETHUSD", "name_ar": "الإيثيريوم", "name_en": "Ethereum", "ticker": "ETH-USD",
+     "kind": "crypto", "label_ar": "الإيثيريوم (سبوت)", "digits": 2},
 ]
 
 BY_SYMBOL: Dict[str, Dict[str, Any]] = {i["symbol"]: i for i in INSTRUMENTS}

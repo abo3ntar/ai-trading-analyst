@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 DATA_DIR = os.environ.get("DATA_DIR", "/tmp/ai-trading-analyst")
 USAGE_FILE = os.path.join(DATA_DIR, "intent_usage.json")
-TIMEOUT = float(os.environ.get("INTENT_TIMEOUT", "7"))
+TIMEOUT = float(os.environ.get("INTENT_TIMEOUT", "12"))
 
 ACTIONS = {"analyze", "compare", "signal", "explain", "show_module", "clear", "hide", "switch"}
 FRAMES = {"1m", "5m", "15m", "30m", "1h", "4h", "1d", "1wk"}
