@@ -409,6 +409,17 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     if drop:
         deduped = [d for d in deduped if id(d) not in drop]
 
+    # one break story in the price neighbourhood: the newest break wins, older ones live in the panel
+    if price:
+        near_breaks = [d for d in deduped
+                       if d.get("kind") in ("level", "label")
+                       and d.get("subtype") in ("bos", "choch")
+                       and abs(float(d.get("price_from") or 0) - price) <= price * 0.006]
+        if len(near_breaks) > 1:
+            near_breaks.sort(key=lambda d: d.get("t_from") or 0, reverse=True)
+            drop = set(id(x) for x in near_breaks[1:])
+            deduped = [d for d in deduped if id(d) not in drop]
+
     # nothing stacks at the price line: two tags in the neighbourhood, the rest lives in the panel
     if price:
         near = [d for d in deduped
