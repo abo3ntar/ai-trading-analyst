@@ -471,7 +471,12 @@ function buildTfRow() {
     b.className = "tf-btn" + (tf === state.tf ? " active" : "");
     b.dataset.tf = tf;
     b.textContent = label;
-    b.onclick = () => { state.tf = tf; updateTfRow(); loadAnalysis(); };
+    b.onclick = () => {
+      if (state.tf === tf && state.analysis) { runCommand(askText()); return; }
+      state.tf = tf;
+      updateTfRow();
+      runCommand(askText());
+    };
     row.appendChild(b);
   });
 }
@@ -489,11 +494,15 @@ function buildLayerChips() {
     b.dataset.module = key;
     b.innerHTML = `<span class="swatch" style="background:${color}"></span>${label}`;
     b.onclick = () => {
-      if (state.hiddenModules.has(key)) state.hiddenModules.delete(key);
+      const showing = state.hiddenModules.has(key);
+      if (showing) state.hiddenModules.delete(key);
       else state.hiddenModules.add(key);
       b.classList.toggle("on", !state.hiddenModules.has(key));
       b.classList.toggle("off", state.hiddenModules.has(key));
       scheduleRedraw();
+      addMessage("user", (showing ? "اعرض " : "اخفي ") + label);
+      addMessage("bot", describeModule(key, showing));
+      scrollChat(true);
     };
     wrap.appendChild(b);
   });
@@ -514,8 +523,10 @@ function renderSymbolMenu(filter) {
                      <span class="badge">${i.symbol}</span>`;
       b.onclick = () => {
         state.symbol = i.symbol;
+        $("symName").textContent = i.name_ar;
+        $("symCode").textContent = i.symbol;
         closeSymbolMenu();
-        loadAnalysis();
+        runCommand(askText());
       };
       list.appendChild(b);
     });
@@ -577,8 +588,8 @@ function bindEvents() {
     sendChat(value);
   };
 
-  $("btnAnalyze").onclick = () => { addMessage("user", "حلل الشارت"); sendChat("حلل"); };
-  $("btnClear").onclick = () => clearDrawings();
+  $("btnAnalyze").onclick = () => runCommand(askText());
+  $("btnClear").onclick = () => { addMessage("user", "امسح الرسومات"); clearDrawings(true); addMessage("bot", "مسحت الرسومات. قولي «حلل» لو عايز ترجعها."); scrollChat(true); };
   $("btnFit").onclick = () => { chart.timeScale().fitContent(); scheduleRedraw(); };
 
   $("panelToggle").onclick = () => $("assistant").classList.toggle("open");
@@ -596,17 +607,59 @@ function bindEvents() {
   });
 }
 
-function clearDrawings() {
+function clearDrawings(silent) {
   state.hiddenDrawings = new Set(state.analysis ? state.analysis.drawings.map((d) => d.id) : []);
   scheduleRedraw();
-  addMessage("sys", "مسحت الرسومات من الشارت.");
+  if (!silent) addMessage("sys", "مسحت الرسومات من الشارت.");
 }
 
 /* ------------------------------------------------------------------- chat */
-async function sendChat(text) {
-  if (state.busy) return;
+/* One path for everything that produces an analysis: the button, the
+   suggestions, a typed line, a symbol or timeframe change. The panel always
+   shows what was asked and what was answered, and the spoken text is exactly
+   the text that lands in the panel. */
+
+const TF_AR = { "1m": "دقيقة", "5m": "٥ دقايق", "15m": "ربع ساعة", "30m": "نص ساعة",
+                "1h": "الساعة", "4h": "٤ ساعات", "1d": "اليومي", "1wk": "الأسبوعي" };
+
+function symLabel() {
+  const i = state.instruments.find((x) => x.symbol === state.symbol);
+  return i ? i.name_ar : state.symbol;
+}
+
+function askText() {
+  return `حلل ${symLabel()} على فريم ${TF_AR[state.tf] || state.tf}`;
+}
+
+function scrollChat(force) {
+  const chat = $("chat");
+  requestAnimationFrame(() => { chat.scrollTop = chat.scrollHeight; });
+  if (force) setTimeout(() => { chat.scrollTop = chat.scrollHeight; }, 60);
+}
+
+function describeModule(key, showing) {
+  const a = state.analysis;
+  const label = (MODULES.find((m) => m[0] === key) || [key, key])[1];
+  if (!a) return showing ? `بوريك طبقة ${label}.` : `خبيت طبقة ${label}.`;
+  const items = a.drawings.filter((d) => d.module === key);
+  if (!showing) return `خبيت طبقة ${label} من الشارت.`;
+  if (!items.length) return `مفيش ${label} على فريم ${a.tf} دلوقتي.`;
+  const d = a.digits;
+  const first = items.slice(0, 2).map((x) => `${x.name_ar} ${Number(x.price_from).toFixed(d)}-${Number(x.price_to).toFixed(d)}`);
+  return `${label} على ${a.tf}: ${items.length} عنصر. ${first.join("، ")}${items.length > 2 ? " وغيرها." : ""}`;
+}
+
+async function runCommand(text) {
+  if (!text || !text.trim()) return;
   addMessage("user", text);
+  scrollChat(true);
+  if (state.busy) {
+    addMessage("sys", "في طلب شغال دلوقتي، استنى ثانية وابعت تاني.");
+    scrollChat(true);
+    return;
+  }
   const typing = addMessage("bot typing", "");
+  scrollChat(true);
   state.busy = true;
   try {
     const res = await fetch("/api/chat", {
@@ -620,31 +673,34 @@ async function sendChat(text) {
 
     if (data.symbol && data.symbol !== state.symbol) state.symbol = data.symbol;
     if (data.tf && data.tf !== state.tf) state.tf = data.tf;
+    updateTfRow();
+
+    const reply = data.reply_ar || "تمام";
 
     if (data.intent === "clear") {
-      clearDrawings();
-      addMessage("bot", data.reply_ar);
+      clearDrawings(true);
+      addMessage("bot", reply);
+      scrollChat(true);
+      if (state.voiceOn) speak(reply);
       return;
     }
     if (data.analysis) {
       state.hiddenDrawings = new Set();
       applyAnalysis(data.analysis);
-      if (data.reply_ar && data.reply_ar !== data.analysis.summary_ar) {
-        addMessage("bot", data.reply_ar);
-      } else {
-        addMessage("bot", data.reply_ar);
-      }
-      if (state.voiceOn && data.reply_ar) speak(data.reply_ar);
-    } else {
-      addMessage("bot", data.reply_ar || "تمام");
     }
+    addMessage("bot", reply);
+    scrollChat(true);
+    if (state.voiceOn) speak(reply);
   } catch (err) {
     typing.remove();
     addMessage("sys", "مشكلة: " + err.message);
+    scrollChat(true);
   } finally {
     state.busy = false;
   }
 }
+
+function sendChat(text) { return runCommand(text); }
 
 /* ------------------------------------------------------------------ voice */
 let recognition = null;
