@@ -114,6 +114,26 @@ def analyze(symbol: str = Query("XAUUSD"), tf: str = Query("15m"),
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         return _err(str(exc))
+    walk: List[Dict[str, Any]] = []
+    try:
+        for f in _walk_frames(tf, wanted_frames):
+            if f == tf:
+                sub = result
+            else:
+                mods = parsed.get("modules") or None
+                if TF_RANK.get(f, 0) > TF_RANK.get(tf, 0):
+                    # higher frames answer direction, not entries: structure,
+                    # the strong block and liquidity are the whole story there
+                    mods = ["structure", "orderblocks", "liquidity", "ranges"]
+                sub = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], f, data, source,
+                                           enabled_modules=mods)
+            walk.append({"tf": f, "tf_ar": narrator.tf_ar(f), "is_entry": f == tf,
+                         "narration_ar": narrator.frame_line(sub, is_entry=(f == tf)),
+                         "analysis": sub})
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        walk = []
+
     result["warnings"] = warnings + result.get("warnings", [])
     result["summary_ar"] = narrator.summary(result)
     result["mtf_text_ar"] = narrator.mtf_text(result)
@@ -146,6 +166,28 @@ def _add_frames(result: Dict[str, Any], inst: Dict[str, Any], data: Dict[str, An
     result["drawings"] = orchestrator.finalize(result["drawings"], result["price"],
                                                int(result["candles"][-1]["t"]))
     return result
+
+
+TF_RANK = {"1m": 1, "5m": 2, "15m": 3, "30m": 4, "1h": 5, "4h": 6, "1d": 7, "1wk": 8}
+
+
+def _walk_frames(entry_tf: str, wanted: List[str]) -> List[str]:
+    """Top-down, the way an ICT analyst reads: big frame first, entry last.
+
+    One frame is not a walk. When he asks for a single low timeframe the walk
+    still starts on the 4h, because that is where the bias comes from.
+    """
+    frames = [f for f in dict.fromkeys(list(wanted) + [entry_tf]) if f in TF_RANK]
+    if not frames:
+        frames = [entry_tf]
+    top = max(frames, key=lambda f: TF_RANK[f])
+    if TF_RANK[top] < TF_RANK["4h"]:
+        frames.append("4h")
+    frames = list(dict.fromkeys(frames))
+    frames.sort(key=lambda f: TF_RANK[f], reverse=True)
+    if entry_tf in frames:
+        frames.remove(entry_tf)
+    return (frames + [entry_tf])[:4]
 
 
 class ChatIn(BaseModel):
@@ -283,6 +325,26 @@ def chat(body: ChatIn) -> Any:
         traceback.print_exc()
         return _err("مش قادر أجيب بيانات %s دلوقتي: %s" % (target_symbol["name_ar"], exc))
 
+    walk: List[Dict[str, Any]] = []
+    try:
+        for f in _walk_frames(tf, wanted_frames):
+            if f == tf:
+                sub = result
+            else:
+                mods = parsed.get("modules") or None
+                if TF_RANK.get(f, 0) > TF_RANK.get(tf, 0):
+                    # higher frames answer direction, not entries: structure,
+                    # the strong block and liquidity are the whole story there
+                    mods = ["structure", "orderblocks", "liquidity", "ranges"]
+                sub = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], f, data, source,
+                                           enabled_modules=mods)
+            walk.append({"tf": f, "tf_ar": narrator.tf_ar(f), "is_entry": f == tf,
+                         "narration_ar": narrator.frame_line(sub, is_entry=(f == tf)),
+                         "analysis": sub})
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        walk = []
+
     result["warnings"] = warnings + result.get("warnings", [])
     result["label_ar"] = target_symbol["label_ar"]
     result["source"] = source
@@ -317,6 +379,7 @@ def chat(body: ChatIn) -> Any:
         "tf": tf,
         "module": parsed.get("module"),
         "intent_source": parsed.get("intent_source"),
+        "walk": walk,
         "analysis": result,
         "action": {"type": "render", "symbol": target_symbol["symbol"], "tf": tf},
     }

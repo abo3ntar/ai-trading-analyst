@@ -196,6 +196,44 @@ def _why_no_trade(a: Dict[str, Any]) -> str:
     return "، ".join(bits) + ". استنى السعر ياخد واحد منهم ويأكده قبل أي دخول."
 
 
+def frame_line(a: Dict[str, Any], is_entry: bool = False) -> str:
+    """One line for one timeframe in the top-down walk.
+
+    Higher frames answer "which way, and where is the strong block"; only the
+    entry frame talks about entry, stop and target.
+    """
+    d = a.get("digits", 2)
+    tf_name = tf_ar(a.get("tf", ""))
+    st = a.get("structure") or {}
+    bias = bias_word(st.get("trend", "ranging"))
+    parts: List[str] = ["على فريم %s الاتجاه %s" % (tf_name, bias)]
+    ev = st.get("last_event")
+    if ev:
+        parts.append("آخر %s عند %s" % ("كسر هيكل" if ev.get("type") == "BOS" else "تغير طابع", fmt(ev.get("level"), d)))
+    obs = [x for x in (a.get("drawings") or []) if x.get("kind") == "zone" and x.get("subtype") == "ob"]
+    if obs:
+        ob = obs[0]
+        lo, hi = sorted([ob.get("price_from") or 0, ob.get("price_to") or 0])
+        parts.append("وأقوى بلوك أوامر بين %s و %s" % (fmt(lo, d), fmt(hi, d)))
+    else:
+        lv = a.get("levels") or {}
+        near = lv.get("nearest_above") or lv.get("nearest_below")
+        if near:
+            parts.append("وأقرب مستوى مهم عند %s" % fmt(near.get("price"), d))
+    line = "، ".join(parts) + "."
+    if is_entry:
+        sig = a.get("signal") or {}
+        if sig.get("state") == "ready":
+            line += " وهنا الدخول: %s من %s باستوب %s وهدف %s." % (
+                sig.get("direction_ar", ""), fmt(sig.get("entry"), d), fmt(sig.get("stop"), d), fmt(sig.get("tp1"), d))
+        elif sig.get("state") == "pending":
+            line += " وهنا الدخول لو رجع لمنطقة %s باستوب %s وهدف %s." % (
+                fmt(sig.get("entry"), d), fmt(sig.get("stop"), d), fmt(sig.get("tp1"), d))
+        else:
+            line += " ومفيش دخول من هنا دلوقتي."
+    return line
+
+
 def zones_text(a: Dict[str, Any], module: str) -> str:
     items = [d for d in a["drawings"] if d["module"] == module]
     if not items:
