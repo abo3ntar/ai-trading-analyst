@@ -319,7 +319,7 @@ function initChart() {
       horzLine: { color: "rgba(120,150,200,.45)", width: 1, style: 2, labelBackgroundColor: "#1c2637" },
     },
     handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-    handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+    handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
     autoSize: false,
   });
 
@@ -420,6 +420,12 @@ function drawOverlay() {
 
   const lastX = xOf(lastT);
   const extendTo = Math.min(rightEdge, (lastX == null ? rightEdge : lastX) + 70);
+  // A mark with no end time used to run to the viewport edge, so it stretched
+  // when the chart was zoomed or scrolled. Anchor it to a fixed number of bars
+  // instead: bars x barSpacing is the same distance at every zoom level.
+  let barPx = 8;
+  try { barPx = timeScale.options().barSpacing || 8; } catch (e) { barPx = 8; }
+  const anchoredEnd = (x1, bars) => Math.min(rightEdge, x1 + Math.max(24, bars * barPx));
 
   // label collision boxes, so the right side of the chart stays readable
   const boxes = [];
@@ -504,9 +510,9 @@ function drawOverlay() {
     if (y1 == null || y2 == null) return;
     let x1 = xOf(d.t_from);
     if (x1 == null) x1 = 0;
-    let x2 = d.t_to ? xOf(d.t_to) : extendTo;
-    if (x2 == null) x2 = extendTo;
-    if (x2 <= x1) x2 = extendTo;
+    let x2 = d.t_to ? xOf(d.t_to) : anchoredEnd(x1, d.module === "plan" ? 6 : 18);
+    if (x2 == null) x2 = anchoredEnd(x1, 18);
+    if (x2 <= x1) x2 = anchoredEnd(x1, 18);
     if (x1 > rightEdge) return;
     x1 = Math.max(0, x1);
     if (rs.p < 1) {
