@@ -39,7 +39,14 @@ SYSTEM = (
     "Use only these values. If the user asks to compare timeframes use action compare. "
     "If they ask for a trade plan or whether to buy or sell use signal. "
     "If they ask why something is drawn use explain. "
-    "Keep frames and modules empty when the sentence does not mention them."
+    "Keep frames and modules empty when the sentence does not mention them. "
+    "Map the Arabic names people actually use: الذهب/الدهب/ذهب -> XAUUSD, "
+    "الفضة/فضة -> XAGUSD, البتكوين/بيتكوين/بتكوين/العملة الرقمية -> BTCUSD, "
+    "الإيثيريوم/ايثريوم/الايثيريوم -> ETHUSD, الداو/داو جونز -> US30, "
+    "الناسداك/ناسداك/التكنولوجيا -> NAS100, اليورو -> EURUSD, "
+    "الجنيه/الكيبل/الباوند -> GBPUSD, الين/دولار ين -> USDJPY. "
+    "If the sentence names no instrument at all, leave symbol empty - never guess one. "
+    "understood_ar is one plain Arabic line with no prefix such as فهمت."
 )
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import traceback
 from typing import Any, Dict, List, Optional
 
@@ -159,6 +160,13 @@ def _apply_model_intent(parsed: Dict[str, Any], body: "ChatIn") -> Dict[str, Any
     if not llm.get("intent"):
         parsed["intent_source"] = "rules"
         parsed["model_note_ar"] = llm.get("note_ar")
+        st = intent_llm.status()["providers"]
+        parsed["model_configured"] = any(p.get("configured") for p in st.values())
+        tried = llm.get("tried") or []
+        if any(str(t).endswith(":cap") for t in tried):
+            parsed["model_reason_ar"] = "الحد اليومي خلص"
+        elif any(":http" in str(t) or ":error" in str(t) for t in tried):
+            parsed["model_reason_ar"] = "الخدمة مش بترد"
         return parsed
     action = llm["intent"]
     parsed["intent_source"] = llm.get("provider") or "model"
@@ -180,7 +188,8 @@ def _apply_model_intent(parsed: Dict[str, Any], body: "ChatIn") -> Dict[str, Any
         parsed["symbol"] = sym
         parsed["symbol_changed"] = sym != body.symbol
     if llm.get("understood_ar"):
-        parsed["understood_ar"] = "فهمت: " + llm["understood_ar"].replace("فهمت:", "").strip()
+        said = re.sub(r"^\s*فهمت\s*[:،]?\s*", "", llm["understood_ar"]).strip()
+        parsed["understood_ar"] = "فهمت: " + said
     return parsed
 
 
@@ -249,8 +258,15 @@ def chat(body: ChatIn) -> Any:
     else:
         reply = narrator.summary(result)
 
-    if len(wanted_frames) > 1:
-        reply = parsed.get("understood_ar", "") + "\n" + reply
+    # a silent downgrade is a lie by omission: say the model is out, in his language,
+    # and say the read itself is still the real engine
+    if parsed.get("intent_source") == "rules" and parsed.get("model_configured"):
+        note = ("الموديل الذكي مش متاح دلوقتي (%s) — فهمت طلبك بالقواعد الثابتة، "
+                "والتحليل والرسومات زي ما هي." % (parsed.get("model_reason_ar") or "الخدمة واقفة أو الحد اليومي خلص"))
+        reply = note + "\n" + reply
+
+    if len(wanted_frames) > 1 and parsed.get("understood_ar"):
+        reply = parsed["understood_ar"] + "\n" + reply
     result["summary_ar"] = reply
     return {
         "reply_ar": reply,
