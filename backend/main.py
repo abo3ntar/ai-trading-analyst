@@ -362,12 +362,12 @@ def chat(body: ChatIn) -> Any:
     # The entry frame is the frame he trades, not the finest frame that exists.
     # «كل الفريمات» used to expand to the whole catalogue and drag the entry down
     # to 1m, where nothing is drawn: he saw talk and an empty chart.
-    named = [f for f in wanted_frames if f in TF_RANK]
-    if named:
-        if "15m" in named or len(named) >= 3:
+    named_frames = [f for f in wanted_frames if f in TF_RANK]
+    if named_frames:
+        if "15m" in named_frames or len(named_frames) >= 3:
             tf = "15m"
         else:
-            tf = min(named, key=lambda f: TF_RANK[f])
+            tf = min(named_frames, key=lambda f: TF_RANK[f])
         parsed["tf"] = tf
     try:
         data, source, warnings = provider.fetch_bundle(target_symbol["symbol"], tf,
