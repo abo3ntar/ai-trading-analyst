@@ -167,7 +167,9 @@ def _walk_frames(entry_tf: str, wanted: List[str]) -> List[str]:
     frames.sort(key=lambda f: TF_RANK[f], reverse=True)
     if entry_tf in frames:
         frames.remove(entry_tf)
-    return (frames + [entry_tf])[:4]
+    # three higher frames and then the entry: truncating after the entry was
+    # appended used to cut the entry off the end of the walk entirely
+    return frames[:3] + [entry_tf]
 
 
 def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
@@ -332,11 +334,15 @@ def chat(body: ChatIn) -> Any:
                 "tf": tf, "action": {"type": "clear"}}
 
     wanted_frames = parsed.get("frames") or [tf]
-    # when he names several frames the entry is the finest one he named, not
-    # whichever frame the model happened to fill in: the walk has to end there
-    finest = [f for f in (list(wanted_frames) + [tf]) if f in TF_RANK]
-    if finest:
-        tf = min(finest, key=lambda f: TF_RANK[f])
+    # The entry frame is the frame he trades, not the finest frame that exists.
+    # «كل الفريمات» used to expand to the whole catalogue and drag the entry down
+    # to 1m, where nothing is drawn: he saw talk and an empty chart.
+    named = [f for f in wanted_frames if f in TF_RANK]
+    if named:
+        if "15m" in named or len(named) >= 3:
+            tf = "15m"
+        else:
+            tf = min(named, key=lambda f: TF_RANK[f])
         parsed["tf"] = tf
     try:
         data, source, warnings = provider.fetch_bundle(target_symbol["symbol"], tf,
@@ -368,11 +374,20 @@ def chat(body: ChatIn) -> Any:
                 sub = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], f, data, source,
                                            enabled_modules=mods)
             _walk_prune(sub, f == tf)
+            if not (sub.get("drawings") or []) and f != tf:
+                # a frame with nothing to point at is a step he cannot see:
+                # drop it rather than narrate an empty screen
+                print("[walk] dropping %s: no drawings" % f, flush=True)
+                continue
             walk.append({"tf": f, "tf_ar": narrator.tf_ar(f), "is_entry": f == tf,
                          "narration_ar": narrator.frame_line(sub, is_entry=(f == tf)),
                          "analysis": sub})
     except Exception:  # noqa: BLE001
         traceback.print_exc()
+        walk = []
+    if walk and not any(step.get("is_entry") for step in walk):
+        # never ship a walk that cannot land: the entry frame is the whole point
+        print("[walk] BUG: no entry step for tf=%s frames=%s" % (tf, wanted_frames), flush=True)
         walk = []
 
     result["warnings"] = warnings + result.get("warnings", [])
