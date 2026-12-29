@@ -40,7 +40,7 @@ let chart, candleSeries, volumeSeries, overlay, ctx, dpr = 1, redrawQueued = fal
    Ready themes plus his own picks for candles, background and grid. Saved on
    the device, so it survives a reload. */
 const THEMES = {
-  gold:  { name: "gold",  label: "ذهبي",  bg: "#0f1013", grid: "#1b1714", up: "#efd2b0", down: "#8a5636", text: "#efe6d6" },
+  gold:  { name: "gold",  label: "ذهبي",  bg: "#0f1013", grid: "#1b1714", up: "#f3c98c", upWick: "#f8dfb6", down: "#8a5636", text: "#efe6d6" },
   dark:  { name: "dark",  label: "داكن",  bg: "#080b11", grid: "#151d2a", up: "#22ab74", down: "#e8564f", text: "#dfe7f3" },
   light: { name: "light", label: "فاتح",  bg: "#f7f9fd", grid: "#e3e9f3", up: "#0e9f6e", down: "#e02424", text: "#16203a" },
   navy:  { name: "navy",  label: "كحلي",  bg: "#0b1526", grid: "#17263f", up: "#38d39f", down: "#ff6b6b", text: "#e6eefc" },
@@ -64,7 +64,7 @@ function applyTheme() {
   });
   candleSeries.applyOptions({
     upColor: theme.up, downColor: theme.down,
-    wickUpColor: theme.up, wickDownColor: theme.down, borderVisible: false,
+    wickUpColor: theme.upWick || theme.up, wickDownColor: theme.down, borderVisible: false,
   });
   document.documentElement.style.setProperty("--chart-bg", theme.bg);
   document.body.classList.toggle("theme-light", theme.name === "light");
@@ -324,10 +324,10 @@ function initChart() {
   });
 
   candleSeries = chart.addCandlestickSeries({
-    upColor: "#22ab74", downColor: "#e8564f",
-    borderUpColor: "#22ab74", borderDownColor: "#e8564f",
-    wickUpColor: "rgba(34,171,116,.85)", wickDownColor: "rgba(232,86,79,.85)",
-    priceLineVisible: true, priceLineColor: "rgba(120,150,200,.5)", lastValueVisible: true,
+    upColor: "#f3c98c", downColor: "#8a5636",
+    borderUpColor: "#f3c98c", borderDownColor: "#8a5636",
+    wickUpColor: "#f8dfb6", wickDownColor: "#8a5636",
+    priceLineVisible: true, priceLineColor: "rgba(239,230,214,.35)", lastValueVisible: true,
   });
 
   volumeSeries = chart.addHistogramSeries({
@@ -631,7 +631,8 @@ function drawOverlay() {
       const isHigh = s.kind === "high";
       const ty = isHigh ? y - 5 : y + 10;
       if (!free(x - 7, ty - 8, 14, 10)) return;
-      ctx.fillStyle = isHigh ? "rgba(232,86,79,.85)" : "rgba(34,171,116,.85)";
+      // one ink for every label: the candle colour is the only colour on the chart
+      ctx.fillStyle = rgba(markupInk(), 0.62);
       ctx.textAlign = "center";
       ctx.fillText(s.label, x, ty);
     });
@@ -692,8 +693,6 @@ function markupInk() {
 }
 
 function markupColor(d) {
-  if (d.module === "plan" && d.subtype === "invalidation") return "#ff8a8a";
-  if (d.module === "plan") return "#8ab0ff";
   return markupInk();
 }
 
@@ -1801,16 +1800,17 @@ function drawUserLayer(xOf, yOf, rightEdge) {
         const yt = yOf(target), ye = yOf(d.p1), ys = yOf(d.p2);
         const xl = Math.min(x1, x2);
         if (ye != null && ys != null && yt != null) {
-          ctx.fillStyle = "rgba(232,86,79,.16)";
+          ctx.fillStyle = rgba(markupInk(), 0.06);
           ctx.fillRect(xl, Math.min(ye, ys), Math.max(40, rightEdge - xl), Math.abs(ys - ye));
-          ctx.fillStyle = "rgba(34,171,116,.16)";
+          ctx.fillStyle = rgba(markupInk(), 0.10);
           ctx.fillRect(xl, Math.min(ye, yt), Math.max(40, rightEdge - xl), Math.abs(yt - ye));
-          [[ye, "دخول", col], [ys, "استوب", "#e8564f"], [yt, "هدف", "#22ab74"]].forEach(([y, label, c2]) => {
-            ctx.strokeStyle = c2; ctx.lineWidth = 1.4; ctx.setLineDash([]);
+          [[ye, "دخول", markupInk(), []], [ys, "استوب", markupInk(), [4, 3]], [yt, "هدف", markupInk(), [1, 3]]].forEach(([y, label, c2, dash]) => {
+            ctx.strokeStyle = c2; ctx.lineWidth = 1.4; ctx.setLineDash(dash);
             ctx.beginPath(); ctx.moveTo(xl, y); ctx.lineTo(rightEdge, y); ctx.stroke();
             ctx.fillStyle = c2; ctx.textAlign = "right";
             ctx.fillText(label, rightEdge - 4, y - 3);
           });
+          ctx.setLineDash([]);
           const lots = d.lots || 0.01;
           const riskMoney = moneyFor(state.symbol, d.p1, risk, lots);
           const rewardMoney = moneyFor(state.symbol, d.p1, Math.abs(target - d.p1), lots);
