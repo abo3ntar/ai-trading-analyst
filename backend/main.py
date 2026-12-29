@@ -200,6 +200,12 @@ def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     # a breaker or a mitigation block is still "the strong block" on that frame
     pick(["ob", "breaker", "mitigation", "po"])
     pick(["bos", "choch"], newest=True)
+    # the break is drawn on the level that was broken; the label alone is not the
+    # break. Keep the two newest break lines even though they share the subtype.
+    brk = [d for d in drawings if d.get("module") == "structure"
+           and d.get("kind") == "level" and d.get("subtype") in ("bos", "choch")]
+    brk.sort(key=lambda d: (d.get("t_to") or d.get("t_from") or 0), reverse=True)
+    keep.extend(brk[:2])
     pick(["bsl", "ssl"])
     pick(["equilibrium"])
     pick(["vah", "poc", "val"], n=3)
