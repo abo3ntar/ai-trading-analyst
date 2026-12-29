@@ -18,6 +18,7 @@ const MODULES = [
   ["sr", "دعم/مقاومة", "#e67e22"],
   ["indicators", "متوسطات", "#7f8c8d"],
   ["plan", "الخطة", "#4f8cff"],
+  ["volume", "بروفايل الحجم", "#95a5a6"],
 ];
 
 const state = {
@@ -105,7 +106,7 @@ function buildThemePanel() {
    line naming it. Nothing here changes what the engine decided; it only
    controls how much of it is on screen at a given moment. */
 let reveal = null;
-const REVEAL_STEP_MS = 480;
+const REVEAL_STEP_MS = 240;
 const REVEAL_MAX_STEPS = 22;
 const REVEAL_ORDER = { orderblocks: 1, fvg: 2, structure: 3, liquidity: 4, ranges: 5, sessions: 6, sr: 7, plan: 8 };
 let tip = null;
@@ -561,7 +562,7 @@ function drawOverlay() {
     if (y == null || y < 0 || y > h) return;
     // reference levels (PDH/PDL, BSL/SSL, EQ) run the full width the way his do;
     // a break keeps its own span, it is a story about two candles
-    const fullWidth = ["pdh", "pdl", "bsl", "ssl", "equilibrium"].includes(d.subtype);
+    const fullWidth = ["pdh", "pdl", "bsl", "ssl", "equilibrium", "vah", "poc", "val"].includes(d.subtype);
     let x1 = fullWidth ? 0 : xOf(d.t_from);
     if (x1 == null) x1 = 0;
     x1 = Math.max(0, Math.min(x1, rightEdge - 4));
@@ -1262,7 +1263,7 @@ async function runCommand(text) {
     }
     if (data.walk && data.walk.length > 1) {
       state.hiddenDrawings = new Set();
-      runWalk(data.walk, reply);
+      runWalk(data.walk, reply, data.why_ar);
       return;
     }
     if (data.analysis) {
@@ -1319,7 +1320,7 @@ function speakWait(text) {
   });
 }
 
-async function runWalk(steps, finalReply) {
+async function runWalk(steps, finalReply, why) {
   enterClean();
   clearDrawLog();
   for (const step of steps) {
@@ -1334,6 +1335,7 @@ async function runWalk(steps, finalReply) {
     addMessage("bot", step.narration_ar);
     await wait(350);
   }
+  if (why) addMessage("bot", why);
   if (finalReply) {
     addMessage("bot", finalReply);
     scrollChat(true);
