@@ -135,13 +135,23 @@ function revealLine(d) {
 }
 
 function clearDrawLog() {
+  setCaption("");
   const log = $("drawLog");
   if (!log) return;
   log.innerHTML = "";
   log.hidden = true;
 }
 
+function setCaption(text) {
+  const cap = $("drawCaption");
+  if (!cap) return;
+  if (!text) { cap.hidden = true; cap.textContent = ""; return; }
+  cap.textContent = text;
+  cap.hidden = false;
+}
+
 function logDrawLine(text, isStart) {
+  setCaption(text);
   const log = $("drawLog");
   if (!log || !text) return;
   log.hidden = false;
@@ -208,6 +218,7 @@ function finishReveal() {
   const done = reveal.onDone;
   reveal = null;
   tip = null;
+  setCaption("");
   scheduleRedraw();
   if (done) done();
 }

@@ -497,3 +497,11 @@ body.chartfull .mtf-sentence { display: none; }
 
 .pc-invalid { font-size: 11.5px; color: #ff8a8a; margin-top: 6px; }
 .pc-prov { font-size: 11px; color: var(--muted-2); margin-top: 4px; }
+
+/* one line, on the chart, while the analyst draws */
+.draw-caption { position: absolute; inset-inline: 12px; bottom: 34px; z-index: 8; margin: auto;
+  width: fit-content; max-width: 92%; text-align: center; font-size: 12.5px; font-weight: 600;
+  color: var(--text); background: rgba(8,11,17,.82); border: 1px solid var(--line);
+  border-radius: 10px; padding: 6px 12px; pointer-events: none; line-height: 1.5; }
+body.theme-light .draw-caption { background: rgba(255,255,255,.9); }
+.draw-caption[hidden] { display: none; }
