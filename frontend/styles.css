@@ -286,6 +286,7 @@ button { font-family: inherit; color: inherit; }
 }
 .assistant-title strong { display: block; font-size: 13px; }
 .assistant-title small { color: var(--muted-2); font-size: 10.5px; }
+.assistant-title .build-tag { display: block; font-size: 9.5px; color: #4b5666; letter-spacing: .3px; }
 .assistant-actions { display: flex; gap: 6px; }
 .assistant-actions .icon-btn { width: 30px; height: 30px; }
 

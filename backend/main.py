@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -267,6 +267,31 @@ def paper_close(body: CloseIn) -> Any:
         return {"trade": journal.close_trade(body.id, body.exit_price)}
     except Exception as exc:  # noqa: BLE001
         return _err(str(exc), 400)
+
+
+def _build_id() -> str:
+    commit = os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("BUILD_ID")
+    if commit:
+        return commit[:7]
+    try:  # the bundle's own timestamp always changes on a deploy
+        return str(int(os.path.getmtime(os.path.join(FRONTEND_DIR, "app.js"))))
+    except OSError:
+        return APP_VERSION
+
+
+BUILD = _build_id()
+
+
+@app.get("/", include_in_schema=False)
+def index() -> Any:
+    """The shell is stamped with this build so a deploy can never be served from cache."""
+    path = os.path.join(FRONTEND_DIR, "index.html")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            html = fh.read().replace("{{BUILD}}", BUILD)
+    except OSError:
+        raise HTTPException(status_code=500, detail="index.html missing")
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 if os.path.isdir(FRONTEND_DIR):

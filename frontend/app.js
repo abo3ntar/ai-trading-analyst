@@ -39,6 +39,9 @@ const $ = (id) => document.getElementById(id);
 
 /* ------------------------------------------------------------------ boot */
 async function boot() {
+  const buildMeta = document.querySelector('meta[name=build]');
+  const build = buildMeta ? buildMeta.content : "dev";
+  if ($("buildTag")) $("buildTag").textContent = "نسخة " + build;
   buildTfRow();
   buildLayerChips();
   buildSuggestions();

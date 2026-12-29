@@ -1,7 +1,7 @@
 /* Network-first for the app shell: a deploy must never be masked by a cached
    bundle. The cache is only the offline fallback. */
 const CACHE = "ata-v3";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/vendor/lightweight-charts.js", "/manifest.webmanifest", "/icons/icon-192.png"];
+const SHELL = ["/", "/vendor/lightweight-charts.js", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -20,6 +20,11 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(fetch(e.request).catch(() => new Response(
       JSON.stringify({ error: true, message_ar: "مفيش اتصال بالإنترنت" }),
       { headers: { "Content-Type": "application/json" } })));
+    return;
+  }
+  const isShell = e.request.mode === "navigate" || url.pathname === "/" || url.pathname.endsWith(".html");
+  if (isShell) {
+    e.respondWith(fetch(e.request, { cache: "no-store" }).catch(() => caches.match("/")));
     return;
   }
   e.respondWith(fetch(e.request).then((res) => {

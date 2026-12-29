@@ -6,13 +6,14 @@
 <title>محلل التداول الذكي</title>
 <meta name="description" content="شارت حقيقي وتحليل ICT وSMC بالعربي مع مساعد صوتي" />
 <meta name="theme-color" content="#0b0e14" />
+<meta name="build" content="{{BUILD}}" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="محلل التداول" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="apple-touch-icon" href="/icons/icon-192.png" />
 <link rel="icon" href="/icons/icon-192.png" />
-<link rel="stylesheet" href="/styles.css" />
+<link rel="stylesheet" href="/styles.css?v={{BUILD}}" />
 </head>
 <body>
 <div id="app" class="shell">
@@ -103,6 +104,7 @@
           <div>
             <strong>المحلل</strong>
             <small id="assistantSub">جاهز — اكتب أو اتكلم</small>
+            <small class="build-tag" id="buildTag"></small>
           </div>
         </div>
         <div class="assistant-actions">
@@ -137,6 +139,6 @@
 </div>
 
 <script src="/vendor/lightweight-charts.js"></script>
-<script src="/app.js"></script>
+<script src="/app.js?v={{BUILD}}"></script>
 </body>
 </html>
