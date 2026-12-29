@@ -546,6 +546,8 @@ function drawOverlay() {
     ctx.stroke();
   }
 
+  window.__priceTags = hitTags;
+
   if (userShow) drawUserLayer(xOf, yOf, rightEdge);
 
   priceLines.forEach((pl) => { try { candleSeries.removePriceLine(pl); } catch (e) {} });
