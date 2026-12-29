@@ -285,6 +285,8 @@ function initChart() {
   overlay = $("overlay");
   ctx = overlay.getContext("2d");
 
+  overlay.addEventListener("click", copyPriceAt);
+
   const resize = () => {
     const rect = host.getBoundingClientRect();
     if (rect.width < 2 || rect.height < 2) return;
@@ -962,7 +964,6 @@ function bindEvents() {
     sendChat(value);
   };
 
-  if (overlay) overlay.addEventListener("click", copyPriceAt);
   $("btnAnalyze").onclick = () => runCommand(askText());
   $("btnClear").onclick = () => { addMessage("user", "امسح الرسومات"); clearDrawings(true); addMessage("bot", "مسحت الرسومات. قولي «حلل» لو عايز ترجعها."); scrollChat(true); };
   $("btnFit").onclick = () => { chart.timeScale().fitContent(); scheduleRedraw(); };
