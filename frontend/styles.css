@@ -308,7 +308,12 @@ button { font-family: inherit; color: inherit; }
 
 @media (max-width: 620px) {
   .topbar { gap: 8px; padding: 7px 9px; }
-  .brand-text { display: none; }
+  .brand { display: none; }
+  .mtf-bar { padding: 5px 8px; gap: 5px; }
+  .mtf-chip { min-width: 72px; padding: 4px 7px; }
+  .mtf-chip .t { font-size: 10px; }
+  .mtf-chip .v { font-size: 11.5px; }
+  .shell { padding-bottom: 6px; }
   .tf-row { order: 5; width: 100%; }
   .sym-menu { width: min(92vw, 320px); }
   .chart-legend { display: none; }
