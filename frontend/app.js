@@ -28,6 +28,7 @@ const state = {
   hiddenModules: new Set(),
   hiddenDrawings: new Set(),
   voiceOn: true,
+  convo: false,     // a spoken conversation is in progress: it listens again after it answers
   busy: false,
   lastAnalysisAt: 0,
 };
@@ -153,6 +154,7 @@ function setCaption(text) {
 
 function logDrawLine(text, isStart) {
   setCaption(text);
+  if (state.voiceOn && !isStart) speakLine(text);
   const log = $("drawLog");
   if (!log || !text) return;
   log.hidden = false;
@@ -190,6 +192,8 @@ function enterClean() {
   closeSheet();
   const h = $("cleanHandle");
   if (h) h.hidden = false;
+  const t = $("talkBtn");
+  if (t) t.hidden = false;
   setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 60);
   setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 320);
 }
@@ -198,6 +202,8 @@ function exitClean() {
   document.body.classList.remove("clean");
   const h = $("cleanHandle");
   if (h) h.hidden = true;
+  const t = $("talkBtn");
+  if (t) t.hidden = true;
   setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 60);
 }
 
@@ -1078,6 +1084,13 @@ function addMessage(kind, text, meta) {
 function bindEvents() {
   const cleanBtn = $("cleanHandle");
   if (cleanBtn) cleanBtn.onclick = (e) => { e.stopPropagation(); exitClean(); };
+  const talk = $("talkBtn");
+  if (talk) talk.onclick = (e) => {
+    e.stopPropagation();
+    if (listening) { try { recognition.stop(); } catch (err) {} return; }
+    state.convo = true;
+    startListening();
+  };
   $("symBtn").onclick = () => ($("symMenu").hidden ? openSymbolMenu() : closeSymbolMenu());
   $("symSearch").oninput = (e) => renderSymbolMenu(e.target.value);
   document.addEventListener("click", (e) => {
@@ -1237,7 +1250,14 @@ async function runCommand(text) {
     if (data.analysis) {
       state.hiddenDrawings = new Set();
       applyAnalysis(data.analysis);
-      const staged = startReveal(data.analysis, () => { addMessage("bot", reply); scrollChat(true); });
+      const staged = startReveal(data.analysis, () => {
+        addMessage("bot", reply);
+        scrollChat(true);
+        // the verdict is spoken only after the pen has stopped: voice and drawing
+        // are one performance, not two
+        if (state.voiceOn) speak(reply);
+        else resumeListening();
+      });
       if (staged) {
         if (state.voiceOn) speak("ماشي، هبدأ أحلل");
         if (isPhone()) setTimeout(closeSheet, 700);
@@ -1265,13 +1285,16 @@ function sendChat(text) { return runCommand(text); }
 let recognition = null;
 let listening = false;
 
-function startListening() {
+function startListening(auto) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
-    addMessage("sys", "المتصفح ده مابيدعمش التعرف على الكلام. اكتب طلبك أو افتح الصفحة من Chrome.");
+    state.convo = false;
+    addMessage("sys", "المتصفح ده مابيدعمش الكلام. اكتب طلبك عادي، وكل حاجة تانية شغالة.");
     return;
   }
   if (listening) { recognition.stop(); return; }
+  // talking over it: his voice wins over the speaker
+  if (window.speechSynthesis && window.speechSynthesis.speaking) window.speechSynthesis.cancel();
   recognition = new SR();
   recognition.lang = "ar-EG";
   recognition.interimResults = false;
@@ -1279,23 +1302,37 @@ function startListening() {
   recognition.onstart = () => {
     listening = true;
     $("micBtn").classList.add("rec");
-    $("assistantSub").textContent = "بسمعك…";
+    setTalking("rec");
   };
   recognition.onerror = (e) => {
     listening = false;
     $("micBtn").classList.remove("rec");
-    $("assistantSub").textContent = e.error === "not-allowed" ? "لازم تسمح بالمايك" : "مش سامعك، جرّب تاني";
+    setTalking(null);
+    const why = e.error === "not-allowed" || e.error === "service-not-allowed"
+      ? "لازم تسمح بالمايك مرة واحدة"
+      : e.error === "no-speech" ? "مسمعتش حاجة" : "التعرف على الكلام مش متاح دلوقتي";
+    $("assistantSub").textContent = why;
+    // a broken speech layer must never take the app with it: text still works
+    if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "network") {
+      state.convo = false;
+    }
   };
   recognition.onend = () => {
     listening = false;
     $("micBtn").classList.remove("rec");
-    $("assistantSub").textContent = "جاهز";
+    setTalking(null);
+    if (!state.busy) $("assistantSub").textContent = "جاهز";
+    resumeListening();
   };
   recognition.onresult = (ev) => {
     const text = ev.results[0][0].transcript;
-    if (text) sendChat(text);
+    if (!text) return;
+    state.convo = true;
+    addMessage("user", text);
+    scrollChat(true);
+    sendChat(text);
   };
-  recognition.start();
+  try { recognition.start(); } catch (e) { listening = false; setTalking(null); }
 }
 
 /* Voice: the old one sounded tired and nasal. Prefer a female Egyptian voice,
@@ -1323,7 +1360,49 @@ function pickArabicVoice() {
   return ar.slice().sort((a, b) => score(b) - score(a))[0];
 }
 
-function speak(text) {
+/* In a conversation the voice reads the same short lines the pen draws, and
+   never queues behind itself: if a line is still being spoken, the newer one
+   wins the screen instead of the speaker. */
+function speakLine(text) {
+  if (!window.speechSynthesis) return;
+  if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
+  const clean = text.replace(/[*#_]/g, "").replace(/\n+/g, ". ").trim();
+  if (!clean) return;
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = "ar-EG";
+  const voice = pickArabicVoice();
+  if (voice) { utter.voice = voice; utter.lang = voice.lang || "ar-EG"; }
+  utter.rate = 1.0;
+  utter.pitch = 1.02;
+  utter.onstart = () => setTalking("speaking");
+  utter.onend = () => setTalking(null);
+  utter.onerror = () => setTalking(null);
+  window.speechSynthesis.speak(utter);
+}
+
+function setTalking(kind) {
+  const b = $("talkBtn");
+  if (!b) return;
+  b.classList.toggle("rec", kind === "rec");
+  b.classList.toggle("speaking", kind === "speaking");
+  if (kind === "rec") $("assistantSub").textContent = "بسمعك…";
+  else if (kind === "speaking") $("assistantSub").textContent = "بتكلم…";
+  else if (!state.busy) $("assistantSub").textContent = "جاهز";
+}
+
+function voiceSupported() {
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+/* after it finishes a sentence, it goes back to listening on its own */
+function resumeListening() {
+  if (!state.convo || state.busy || listening) return;
+  if (!voiceSupported()) return;
+  setTimeout(() => { if (state.convo && !listening && !state.busy) startListening(true); }, 350);
+}
+
+function speak(text, opts) {
+  if (!window.speechSynthesis) { if (opts && opts.onend) opts.onend(); return; }
   if (!window.speechSynthesis) return;
   const clean = text.replace(/[*#_]/g, "").replace(/\n+/g, ". ");
   const utter = new SpeechSynthesisUtterance(clean);
@@ -1333,6 +1412,9 @@ function speak(text) {
   utter.rate = 0.94;
   utter.pitch = 1.02;
   utter.volume = 1;
+  utter.onstart = () => setTalking("speaking");
+  utter.onend = () => { setTalking(null); resumeListening(); };
+  utter.onerror = () => { setTalking(null); resumeListening(); };
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(utter);
 }

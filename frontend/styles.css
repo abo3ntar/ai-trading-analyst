@@ -544,3 +544,24 @@ body.clean .draw-caption {
 .clean-handle:active, .clean-handle:hover { opacity: 1; }
 body.theme-light .clean-handle { background: rgba(255,255,255,.7); border-color: rgba(0,0,0,.08); }
 .clean-handle[hidden] { display: none; }
+
+/* the talk button is the one control that stays in clean mode: a conversation
+   needs a mic on screen, nothing else */
+.talk-btn {
+  position: absolute; inset-inline: 0; bottom: 58px; margin: auto; z-index: 46;
+  width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(10, 14, 20, .78); color: var(--text);
+  border: 1px solid rgba(255,255,255,.12);
+  backdrop-filter: blur(6px);
+  transition: transform .15s ease, background .15s ease;
+}
+.talk-btn[hidden] { display: none; }
+.talk-btn:active { transform: scale(.94); }
+.talk-btn.rec { background: rgba(214, 60, 60, .85); border-color: rgba(255,255,255,.35); animation: talkPulse 1.2s ease-out infinite; }
+.talk-btn.speaking { background: rgba(233, 197, 131, .22); border-color: rgba(233, 197, 131, .5); }
+@keyframes talkPulse {
+  0% { box-shadow: 0 0 0 0 rgba(214,60,60,.45); }
+  100% { box-shadow: 0 0 0 16px rgba(214,60,60,0); }
+}
+body.theme-light .talk-btn { background: rgba(255,255,255,.9); border-color: rgba(0,0,0,.1); }
