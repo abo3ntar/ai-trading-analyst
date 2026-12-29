@@ -140,11 +140,29 @@ def explain_all(a: Dict[str, Any]) -> str:
     return "أسباب الرسومات:\n" + "\n".join(seen)
 
 
-def signal_text(plan: Dict[str, Any]) -> str:
-    if plan and plan.get("state") == "watch":
-        return "مراقبة مش دخول: " + plan["reason_ar"] + ((" " + plan["caution_ar"]) if plan.get("caution_ar") else "")
-    if not plan or plan.get("state") != "ready":
-        reason = (plan or {}).get("reason_ar") or "مفيش خطة دلوقتي."
+def signal_text(plan: Dict[str, Any], analysis: Optional[Dict[str, Any]] = None) -> str:
+    plan = plan or {}
+    state = plan.get("state")
+    if state == "watch":
+        return "مراقبة مش دخول: " + plan.get("reason_ar", "") + ((" " + plan["caution_ar"]) if plan.get("caution_ar") else "")
+    if state == "pending":
+        # a pending plan is still an answer: it says what would have to happen and
+        # what would cancel it. Saying "no plan" next to a real plan is a lie.
+        d = (analysis or {}).get("digits", 2)
+        lines = ["خطة معلّقة مش دخول: %s %s لو رجع لمنطقة %s، الاستوب %s، والهدف الأول %s."
+                 % (plan.get("direction_ar", ""), (analysis or {}).get("display_ar", ""),
+                    fmt(plan.get("entry"), d), fmt(plan.get("stop"), d), fmt(plan.get("tp1"), d))]
+        if plan.get("why_ar"):
+            lines.append(plan["why_ar"])
+        if plan.get("invalidation"):
+            lines.append("إلغاء القراءة: " + plan["invalidation"].get("note_ar", ""))
+        if plan.get("provisional"):
+            lines.append("مبدئي: " + (plan.get("provisional_ar") or "بيتحدث مع كل شمعة مقفولة."))
+        return "\n".join(lines)
+    if state != "ready":
+        reason = plan.get("reason_ar")
+        if not reason:
+            reason = _why_no_trade(analysis or {})
         return "مفيش صفقة: " + reason
     d = 2
     head = "الخطة" if plan.get("state") == "ready" else "خطة معلّقة (السعر لسه مجاش للدخول)"
@@ -152,6 +170,30 @@ def signal_text(plan: Dict[str, Any]) -> str:
             "والمخاطرة للربح %.2fR.\n%s\n%s"
             % (head, plan["direction_ar"], plan["display_ar"], plan["entry"], plan["stop"],
                plan["tp1"], plan["tp2"], plan["rr"], plan["why_ar"], plan["invalidation_ar"]))
+
+
+def _why_no_trade(a: Dict[str, Any]) -> str:
+    """Never a bare "no trade": name the disagreement and the level that would settle it."""
+    bits: List[str] = []
+    mtf = a.get("mtf_summary") or {}
+    if mtf.get("conflict"):
+        bits.append("الفريمات مش متفقين (%s صاعد و%s هابط)، والاتجاه الغامض مش مكان دخول"
+                    % (mtf.get("bull", 0), mtf.get("bear", 0)))
+    d = a.get("digits", 2)
+    price = a.get("price")
+    lv = [x for x in (a.get("drawings") or []) if x.get("kind") == "level" and x.get("price_from") is not None]
+    if price and lv:
+        up = [x for x in lv if x["price_from"] > price]
+        dn = [x for x in lv if x["price_from"] < price]
+        up.sort(key=lambda x: x["price_from"])
+        dn.sort(key=lambda x: -x["price_from"])
+        if up:
+            bits.append("أقرب مستوى فوق %s" % fmt(up[0]["price_from"], d))
+        if dn:
+            bits.append("وأقرب مستوى تحت %s" % fmt(dn[0]["price_from"], d))
+    if not bits:
+        return "الشروط اللي بدخل عليها مش متحققة على الفريم ده دلوقتي."
+    return "، ".join(bits) + ". استنى السعر ياخد واحد منهم ويأكده قبل أي دخول."
 
 
 def zones_text(a: Dict[str, Any], module: str) -> str:
