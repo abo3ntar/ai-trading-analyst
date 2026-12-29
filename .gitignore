@@ -4,3 +4,4 @@ __pycache__/
 data/journal.db
 data/journal.db-journal
 .DS_Store
+.token
