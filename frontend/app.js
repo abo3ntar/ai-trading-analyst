@@ -285,7 +285,8 @@ function initChart() {
   overlay = $("overlay");
   ctx = overlay.getContext("2d");
 
-  overlay.addEventListener("click", copyPriceAt);
+  const copyHost = $("chartHost");
+  if (copyHost) copyHost.addEventListener("click", copyPriceAt);
 
   const resize = () => {
     const rect = host.getBoundingClientRect();
@@ -784,8 +785,10 @@ function showToast(text) {
 }
 
 function copyPriceAt(ev) {
-  if (!hitTags.length || !overlay) return;
-  const r = overlay.getBoundingClientRect();
+  if (!hitTags.length) return;
+  const el = $("chartHost") || overlay;
+  if (!el) return;
+  const r = el.getBoundingClientRect();
   const x = ev.clientX - r.left;
   const y = ev.clientY - r.top;
   const hit = hitTags.slice().reverse().find((t) => x >= t.x - 2 && x <= t.x + t.w + 2 && y >= t.y - 2 && y <= t.y + t.h + 2);
