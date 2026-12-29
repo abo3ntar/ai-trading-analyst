@@ -565,3 +565,8 @@ body.theme-light .clean-handle { background: rgba(255,255,255,.7); border-color:
   100% { box-shadow: 0 0 0 16px rgba(214,60,60,0); }
 }
 body.theme-light .talk-btn { background: rgba(255,255,255,.9); border-color: rgba(0,0,0,.1); }
+
+/* the chart library stamps its own logo in the corner; his chart has none */
+#chart > a, #chart a[href*="tradingview"], .tv-lightweight-charts a[href*="tradingview"] {
+  display: none !important;
+}
