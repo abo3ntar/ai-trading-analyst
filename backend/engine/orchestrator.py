@@ -361,8 +361,11 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     keep = [d for d in keep if not (d.get("kind") == "level" and d.get("subtype") in ("support", "resistance"))]
     # sessions: only the previous day's high and low
     keep = [d for d in keep if not (d.get("module") == "sessions" and d.get("subtype") not in ("pdh", "pdl"))]
-    # ranges: OTE only, the equilibrium line is noise next to it
-    keep = [d for d in keep if not (d.get("module") == "ranges" and d.get("subtype") == "equilibrium")]
+    # ranges: OTE plus the equilibrium line, which is part of the read he compares
+    # against. It stays one thin line and carries no tag unless there is room.
+    for d in keep:
+        if d.get("module") == "ranges" and d.get("subtype") == "equilibrium":
+            d["label"] = ""
     # plan: the entry area and the invalidation; stop and targets live in the card
     keep = [d for d in keep if not (d.get("module") == "plan" and d.get("subtype") in ("stop", "tp1", "tp2", "watch"))]
 

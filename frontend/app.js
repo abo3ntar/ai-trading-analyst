@@ -38,6 +38,7 @@ let chart, candleSeries, volumeSeries, overlay, ctx, dpr = 1, redrawQueued = fal
    Ready themes plus his own picks for candles, background and grid. Saved on
    the device, so it survives a reload. */
 const THEMES = {
+  gold:  { name: "gold",  label: "ذهبي",  bg: "#0b0d11", grid: "#1a1e25", up: "#e9c583", down: "#8a6a35", text: "#efe6d6" },
   dark:  { name: "dark",  label: "داكن",  bg: "#080b11", grid: "#151d2a", up: "#22ab74", down: "#e8564f", text: "#dfe7f3" },
   light: { name: "light", label: "فاتح",  bg: "#f7f9fd", grid: "#e3e9f3", up: "#0e9f6e", down: "#e02424", text: "#16203a" },
   navy:  { name: "navy",  label: "كحلي",  bg: "#0b1526", grid: "#17263f", up: "#38d39f", down: "#ff6b6b", text: "#e6eefc" },
@@ -48,7 +49,7 @@ let theme = (() => {
     const saved = JSON.parse(localStorage.getItem("chartTheme") || "null");
     if (saved && saved.bg) return saved;
   } catch (e) {}
-  return Object.assign({}, THEMES.dark);
+  return Object.assign({}, THEMES.gold);
 })();
 
 function applyTheme() {
@@ -345,7 +346,7 @@ function legendHtml(c) {
   if (!c) return "";
   const d = state.analysis ? state.analysis.digits : 2;
   const up = c.c >= c.o;
-  const col = up ? "#22ab74" : "#e8564f";
+  const col = up ? theme.up : theme.down;
   const f = (v) => Number(v).toFixed(d);
   return `<span>O <b style="color:${col}">${f(c.o)}</b></span>
           <span>H <b style="color:${col}">${f(c.h)}</b></span>
@@ -513,12 +514,15 @@ function drawOverlay() {
     }
     const y = yOf(d.price_from);
     if (y == null || y < 0 || y > h) return;
-    let x1 = xOf(d.t_from);
+    // reference levels (PDH/PDL, BSL/SSL, EQ) run the full width the way his do;
+    // a break keeps its own span, it is a story about two candles
+    const fullWidth = ["pdh", "pdl", "bsl", "ssl", "equilibrium"].includes(d.subtype);
+    let x1 = fullWidth ? 0 : xOf(d.t_from);
     if (x1 == null) x1 = 0;
     x1 = Math.max(0, Math.min(x1, rightEdge - 4));
     // a line with an explicit end stops there (a BOS/CHoCH covers the swing it
     // broke and the candle that broke it); only reference levels run to the edge
-    let x2 = d.t_to ? xOf(d.t_to) : rightEdge;
+    let x2 = (d.t_to && !fullWidth) ? xOf(d.t_to) : rightEdge;
     if (x2 == null) x2 = rightEdge;
     x2 = Math.max(x1 + 8, Math.min(x2, rightEdge));
     if (rs.p < 1) {
@@ -697,6 +701,16 @@ async function loadAnalysis(opts = {}) {
   }
 }
 
+/* the reference reads because it shows a handful of big candles, not the whole
+   history squeezed onto a phone. 50 bars is the window; "ملء" still shows all. */
+const VISIBLE_BARS = 50;
+function fitWindow(n) {
+  try {
+    const from = Math.max(0, n - VISIBLE_BARS);
+    chart.timeScale().setVisibleLogicalRange({ from: from - 0.5, to: n + 1.5 });
+  } catch (e) { chart.timeScale().fitContent(); }
+}
+
 function applyAnalysis(a, opts) {
   opts = opts || {};
   state.analysis = a;
@@ -707,13 +721,13 @@ function applyAnalysis(a, opts) {
   if (hasVolume) {
     volumeSeries.setData(a.candles.map((c) => ({
       time: c.t, value: c.v,
-      color: c.c >= c.o ? "rgba(34,171,116,.35)" : "rgba(232,86,79,.35)",
+      color: c.c >= c.o ? rgba(theme.up, 0.35) : rgba(theme.down, 0.35),
     })));
   } else {
     volumeSeries.setData([]);
   }
   candleSeries.setMarkers([]);
-  if (!opts.keepView) chart.timeScale().fitContent();
+  if (!opts.keepView) fitWindow(a.candles.length);
   renderQuote(a);
   renderMtf(a);
   renderMtfSentence(a);
@@ -1074,7 +1088,7 @@ function bindEvents() {
     };
   }
   const reset = $("themeReset");
-  if (reset) reset.onclick = () => { theme = Object.assign({}, THEMES.dark); saveTheme(); buildThemePanel(); applyTheme(); };
+  if (reset) reset.onclick = () => { theme = Object.assign({}, THEMES.gold); saveTheme(); buildThemePanel(); applyTheme(); };
   $("btnClosePanel").onclick = closeSheet;
   $("btnVoice").onclick = () => {
     state.voiceOn = !state.voiceOn;
