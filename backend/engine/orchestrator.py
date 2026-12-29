@@ -113,6 +113,23 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
                 "label": ev["type"],
             })
         add(evs, "structure")
+        # the same events as horizontal lines at the broken level, so the break is
+        # visible on the chart and not only named in the note
+        lines = []
+        for ev in (internal["events"][-6:] + external["events"][-4:]):
+            lines.append({
+                "id": "lvl-%s-%s-%s" % (ev["type"].lower(), ev["structure"], ev["t"]),
+                "kind": "level", "module": "structure", "subtype": ev["type"].lower(),
+                "direction": ev["direction"],
+                "name_ar": "خط كسر الهيكل" if ev["type"] == "BOS" else "خط تغير الطابع",
+                "name_en": ev["type"], "tf": tf,
+                "t_from": ev["t"], "t_to": None,
+                "price_from": ev["level"], "price_to": ev["level"],
+                "status": "confirmed", "reason_ar": ev["reason_ar"],
+                "color": "#2ecc71" if ev["direction"] == "bull" else "#e74c3c",
+                "label": ev["type"], "from_structure": ev["structure"],
+            })
+        add(lines, "structure")
 
     ob = zones.detect_order_blocks(candles, internal["events"], tf)
     add(ob, "orderblocks")
@@ -132,7 +149,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
     add(ses, "sessions")
 
     sr_levels = sr.support_resistance(internal["pivots"], price, tf, tol)
-    tl = sr.trendlines(candles, internal["pivots"], tf)
+    tl = sr.trendlines(candles, internal["pivots"], tf) + sr.channel(candles, internal["pivots"], tf)
     add(sr_levels + tl, "sr")
 
     ind = sr.indicator_pack(candles)

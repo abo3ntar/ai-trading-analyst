@@ -99,6 +99,63 @@ def trendlines(candles: List[Candle], pivots: List[Dict[str, Any]], tf: str) -> 
     return out
 
 
+def channel(candles: List[Candle], pivots: List[Dict[str, Any]], tf: str,
+            max_points: int = 4) -> List[Dict[str, Any]]:
+    """A fitted trend channel through the recent swing lows and highs.
+
+    Least squares through the last `max_points` lows (support) and highs
+    (resistance), drawn only when at least three points exist and price has not
+    closed through the line since the first point.
+    """
+    out: List[Dict[str, Any]] = []
+    for kind, label_ar, color in (("low", "قناة سفلية (دعم)", "#2ecc71"),
+                                  ("high", "قناة علوية (مقاومة)", "#e74c3c")):
+        pts = [p for p in pivots if p["kind"] == kind][-max_points:]
+        if len(pts) < 3:
+            continue
+        xs = [p["i"] for p in pts]
+        ys = [p["price"] for p in pts]
+        n = len(xs)
+        mx = sum(xs) / n
+        my = sum(ys) / n
+        denom = sum((x - mx) ** 2 for x in xs)
+        if denom == 0:
+            continue
+        slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / denom
+        intercept = my - slope * mx
+        if kind == "low" and slope <= 0:
+            continue
+        if kind == "high" and slope >= 0:
+            continue
+        broken = False
+        for idx in range(pts[0]["i"], len(candles)):
+            level = slope * idx + intercept
+            if kind == "low" and float(candles[idx]["c"]) < level - 0.001 * abs(level):
+                broken = True
+                break
+            if kind == "high" and float(candles[idx]["c"]) > level + 0.001 * abs(level):
+                broken = True
+                break
+        if broken:
+            continue
+        first, last = pts[0], pts[-1]
+        out.append({
+            "id": "chan-%s-%s-%s" % (kind, tf, int(last["t"])),
+            "kind": "trendline", "module": "sr", "subtype": "channel_" + kind,
+            "direction": "bull" if kind == "low" else "bear",
+            "name_ar": label_ar, "name_en": "Trend channel", "tf": tf,
+            "t_from": int(first["t"]), "t_to": None,
+            "price_from": round(slope * first["i"] + intercept, 6),
+            "price_to": round(slope * last["i"] + intercept, 6),
+            "p1": {"t": int(first["t"]), "price": round(slope * first["i"] + intercept, 6)},
+            "p2": {"t": int(last["t"]), "price": round(slope * last["i"] + intercept, 6)},
+            "status": "active",
+            "reason_ar": "خط مرسوم على %d قمم/قيعان متتالية (%s) وما اتكسرش بإغلاق" % (n, "قيعان" if kind == "low" else "قمم"),
+            "color": color, "label": None,
+        })
+    return out
+
+
 def indicator_pack(candles: List[Candle]) -> Dict[str, Any]:
     cl = closes(candles)
     ema20 = ema_series(cl, 20)

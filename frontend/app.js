@@ -675,19 +675,16 @@ function bindEvents() {
   $("btnFit").onclick = () => { chart.timeScale().fitContent(); scheduleRedraw(); };
 
   $("panelToggle").onclick = () => {
-    $("assistant").classList.toggle("open");
-    if (window.__resizeChart) setTimeout(window.__resizeChart, 240);
+    if ($("assistant").classList.contains("open")) closeSheet(); else openSheet();
   };
+  $("assistantFab").onclick = openSheet;
   $("btnExpand").onclick = () => {
     const on = document.body.classList.toggle("immersive");
     $("btnExpand").setAttribute("aria-pressed", String(on));
     $("btnExpand").title = on ? "رجّع الشريط" : "الشارت بكامل الشاشة";
     setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 60);
   };
-  $("btnClosePanel").onclick = () => {
-    $("assistant").classList.remove("open");
-    if (window.__resizeChart) setTimeout(window.__resizeChart, 240);
-  };
+  $("btnClosePanel").onclick = closeSheet;
   $("btnVoice").onclick = () => {
     state.voiceOn = !state.voiceOn;
     $("btnVoice").setAttribute("aria-pressed", String(state.voiceOn));
@@ -723,6 +720,20 @@ function symLabel() {
 
 function askText() {
   return `حلل ${symLabel()} على فريم ${TF_AR[state.tf] || state.tf}`;
+}
+
+function isPhone() { return window.matchMedia("(max-width: 980px)").matches; }
+
+function openSheet() {
+  $("assistant").classList.add("open");
+  document.body.classList.add("sheet-open");
+  scrollChat(true);
+}
+
+function closeSheet() {
+  $("assistant").classList.remove("open");
+  document.body.classList.remove("sheet-open");
+  if (window.__resizeChart) setTimeout(window.__resizeChart, 240);
 }
 
 function scrollChat(force) {
@@ -794,6 +805,8 @@ async function runCommand(text) {
     addMessage("bot", reply);
     scrollChat(true);
     if (state.voiceOn) speak(reply);
+    // on a phone the sheet covers the chart: give him the answer, then get out of the way
+    if (isPhone() && data.analysis) setTimeout(closeSheet, 900);
   } catch (err) {
     typing.remove();
     addMessage("sys", "مشكلة: " + err.message);
