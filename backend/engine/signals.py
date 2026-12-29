@@ -119,6 +119,9 @@ def build(a: Dict[str, Any], min_rr: float = MIN_RR, max_distance_atr: float = 4
         "tp2": r(tp2),
         "rr": round(rr, 2),
         "risk_distance": r(risk),
+        "invalidation": _invalidation(entry, stop, want, a),
+        "provisional": True,
+        "provisional_ar": "منطقة الدخول بتتحدث مع كل شمعة مقفولة، والسعر الحالي ممكن يطلع منها أو ينزل عنها قبل ما تتفعل.",
         "zone": {"id": zone["id"], "name_ar": zone["name_ar"], "tf": zone["tf"],
                  "from": r(zone["price_from"]), "to": r(zone["price_to"]),
                  "reason_ar": zone["reason_ar"]},
@@ -172,6 +175,9 @@ def _watch(a: Dict[str, Any], direction: str, price: float, atr: float, digits: 
         "symbol": a["symbol"], "display_ar": a["display_ar"], "tf": a["tf"],
         "trigger": r(trigger), "stop": r(stop), "tp1": r(tp1) if tp1 else None, "rr": round(rr, 2),
         "caution_ar": caution,
+        "invalidation": _invalidation(trigger, stop, bull, a),
+        "provisional": True,
+        "provisional_ar": "مستوى المراقبة بيتحدث مع كل شمعة مقفولة.",
         "reason_ar": ("مفيش منطقة %s جاهزة على الفريم ده. المستوى اللي يستاهل المراقبة %s: "
                       "لو السعر وصله ورفضه، ساعتها المنطقة تتكوّن والدخول يبقى من هناك، "
                       "والاستوب %s." % (_ar(direction), r(trigger), r(stop))),
@@ -183,6 +189,13 @@ def _watch(a: Dict[str, Any], direction: str, price: float, atr: float, digits: 
             "price_from": r(trigger), "price_to": r(trigger), "status": "active",
             "color": "#e0a13a", "label": "مراقبة",
             "reason_ar": "المستوى اللي لو اترفض يتكوّن منه دخول %s" % _ar(direction),
+        }, {
+            "id": "plan-invalidation", "kind": "level", "module": "plan", "subtype": "invalidation",
+            "direction": "bull" if bull else "bear", "name_ar": "إلغاء القراءة", "name_en": "Invalidation",
+            "tf": a["tf"], "t_from": int(a["candles"][-1]["t"]) if a.get("candles") else 0, "t_to": None,
+            "price_from": r(stop), "price_to": r(stop), "status": "active",
+            "color": "#ff4d4d", "label": "إلغاء",
+            "reason_ar": "إغلاق شمعة %s %s %.5f يلغي القراءة" % (a["tf"], "تحت" if bull else "فوق", stop),
         }],
     }
 
@@ -191,6 +204,7 @@ def _plan_drawings(a, entry, stop, tp1, tp2, zone, want) -> List[Dict[str, Any]]
     t0 = int(a["candles"][-1]["t"]) if a.get("candles") else 0
     digits = a.get("digits", 2)
     common = {"kind": "level", "module": "plan", "tf": a["tf"], "t_from": t0, "t_to": None, "status": "active"}
+    invalidation = _invalidation(entry, stop, want, a)
     return [
         {**common, "id": "plan-entry", "subtype": "entry", "direction": want,
          "name_ar": "دخول", "name_en": "Entry", "price_from": round(entry, digits),
@@ -208,7 +222,20 @@ def _plan_drawings(a, entry, stop, tp1, tp2, zone, want) -> List[Dict[str, Any]]
          "name_ar": "الهدف التاني", "name_en": "TP2", "price_from": round(tp2, digits),
          "price_to": round(tp2, digits), "color": "#16a085", "label": "TP2",
          "reason_ar": "2R"},
+        {**common, "id": "plan-invalidation", "subtype": "invalidation", "direction": want,
+         "name_ar": "إلغاء القراءة", "name_en": "Invalidation", "price_from": round(stop, digits),
+         "price_to": round(stop, digits), "color": "#ff4d4d", "label": "إلغاء",
+         "reason_ar": invalidation["note_ar"]},
     ]
+
+
+def _invalidation(entry: float, stop: float, want: str, a: Dict[str, Any]) -> Dict[str, Any]:
+    """The close that kills the read, on a named timeframe."""
+    tf_ar = {"1m": "دقيقة", "5m": "خمس دقايق", "15m": "ربع ساعة", "30m": "نص ساعة",
+             "1h": "الساعة", "4h": "٤ ساعات", "1d": "اليومي", "1wk": "الأسبوعي"}.get(a["tf"], a["tf"])
+    side = "تحت" if want == "bull" else "فوق"
+    return {"price": stop, "tf": a["tf"],
+            "note_ar": "إغلاق شمعة %s %s %.5f يلغي القراءة كلها" % (tf_ar, side, stop)}
 
 
 def _none(reason: str, a: Dict[str, Any]) -> Dict[str, Any]:

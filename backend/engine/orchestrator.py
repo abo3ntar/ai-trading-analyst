@@ -82,11 +82,16 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 
     digits = digits_for(symbol)
     price = float(candles[-1]["c"])
+    # every level is decided on closed candles only. The forming candle can move
+    # the close, and a level that moves after the fact is the fastest way to lose
+    # a trader's trust, so it is never used to decide anything.
+    basis = candles[:-1] if len(candles) > 60 else candles
+    last_closed_t = int(basis[-1]["t"])
     atr = last_atr(candles, 14)
     tol = max(atr * 0.15, price * 1e-6)
 
-    internal = structure.analyse_structure(candles, k=2, name="internal")
-    external = structure.analyse_structure(candles, k=5, name="external")
+    internal = structure.analyse_structure(basis, k=2, name="internal")
+    external = structure.analyse_structure(basis, k=5, name="external")
 
     drawings: List[Dict[str, Any]] = []
     counts: Dict[str, int] = {}
@@ -133,17 +138,17 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             })
         add(lines, "structure")
 
-    ob = zones.detect_order_blocks(candles, internal["events"], tf)
+    ob = zones.detect_order_blocks(basis, internal["events"], tf)
     add(ob, "orderblocks")
 
-    fvg = zones.detect_fvg(candles, tf)
+    fvg = zones.detect_fvg(basis, tf)
     add(fvg, "fvg")
 
-    liq = liquidity.detect_liquidity(candles, internal["pivots"], tf)
+    liq = liquidity.detect_liquidity(basis, internal["pivots"], tf)
     add(liq["drawings"], "liquidity")
 
     # buy-side and sell-side liquidity as levels a trader can see above and below price
-    last_t = int(candles[-1]["t"])
+    last_t = last_closed_t
     extra: List[Dict[str, Any]] = []
     above, below = liq.get("nearest_above"), liq.get("nearest_below")
     if above:
@@ -169,7 +174,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 
     daily = data.get("1d") or []
     weekly = data.get("1wk") or []
-    ses = levels.previous_extremes(daily, weekly, tf) + levels.session_levels(candles, tf)
+    ses = levels.previous_extremes(daily, weekly, tf) + levels.session_levels(basis, tf)
     add(ses, "sessions")
 
     live_obs = [d for d in ob if d.get("status") in ("active", "mitigated")]
@@ -184,10 +189,10 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
               "color": "#9b59b6"}], "orderblocks")
 
     sr_levels = sr.support_resistance(internal["pivots"], price, tf, tol)
-    tl = sr.trendlines(candles, internal["pivots"], tf) + sr.channel(candles, internal["pivots"], tf)
+    tl = sr.trendlines(basis, internal["pivots"], tf) + sr.channel(basis, internal["pivots"], tf)
     add(sr_levels + tl, "sr")
 
-    ind = sr.indicator_pack(candles)
+    ind = sr.indicator_pack(basis)
     if not ind["volume_available"]:
         warnings.append("المصدر مابيرجعش فوليوم موثوق على %s، فتحليل الفوليوم متوقف بدل ما يتحسب غلط" % symbol)
     if "indicators" not in enabled:
@@ -254,6 +259,14 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             "premium_discount": pd["state"],
             "range": pd.get("range"),
             "sweeps": liq["sweeps"],
+        },
+        "basis": {
+            "closed_candles": len(basis),
+            "last_closed_t": last_closed_t,
+            "forming_t": int(candles[-1]["t"]),
+            "price": price,
+            "server_time": datetime.now(timezone.utc).isoformat(),
+            "rule_ar": "كل المستويات محسوبة على شموع مقفولة. الشمعة اللي بتتكوّن مش بتغيّر أي مستوى.",
         },
         "drawings": drawings,
         "counts": counts,

@@ -107,6 +107,8 @@ const REVEAL_STEP_MS = 420;
 const REVEAL_MAX_STEPS = 22;
 const REVEAL_ORDER = { orderblocks: 1, fvg: 2, structure: 3, liquidity: 4, ranges: 5, sessions: 6, sr: 7, plan: 8 };
 let tip = null;
+let hitTags = [];   // tag boxes with the real price behind them, for tap-to-copy
+let toastTimer = null;
 
 function revealStateOf(d) {
   if (!reveal) return { vis: true, p: 1 };
@@ -365,6 +367,7 @@ function drawOverlay() {
 
   // label collision boxes, so the right side of the chart stays readable
   const boxes = [];
+  hitTags = [];
   const free = (x, y, tw, th) => {
     for (const b of boxes) {
       if (x < b.x + b.w + 2 && x + tw + 2 > b.x && y < b.y + b.h + 1 && y + th + 1 > b.y) return false;
@@ -424,6 +427,7 @@ function drawOverlay() {
         ctx.fillStyle = rgba(d.color, 0.9);
         ctx.textAlign = "left";
         ctx.fillText(tag, x1 + 5, ty + 9);
+        hitTags.push({ x: x1 + 2, y: ty, w: tw, h: 12, price: d.price_from, to: d.price_to, digits: a.digits });
       }
     }
   });
@@ -475,6 +479,7 @@ function drawOverlay() {
         ctx.fillStyle = rgba(d.color, 0.95);
         ctx.textAlign = "center";
         ctx.fillText(tag, bx + tw / 2, y + 3);
+        hitTags.push({ x: bx, y: y - 6.5, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
       }
     }
   });
@@ -500,6 +505,7 @@ function drawOverlay() {
     ctx.fillStyle = "#06121a";
     ctx.textAlign = "center";
     ctx.fillText(text, bx + tw / 2, by + 9.5);
+    hitTags.push({ x: bx, y: by, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
   });
 
   if (!state.hiddenModules.has("structure") && a.structure && a.structure.swings) {
@@ -624,8 +630,10 @@ function applyAnalysis(a, opts) {
   if (!opts.keepView) chart.timeScale().fitContent();
   renderQuote(a);
   renderMtf(a);
+  renderMtfSentence(a);
   renderPlan(a);
   renderSource(a.source);
+  renderFreshness(a);
   renderSymbolMenu($("symSearch") ? $("symSearch").value : "");
   updateTfRow();
   $("symName").textContent = a.display_ar;
@@ -649,6 +657,8 @@ function renderPlan(a) {
       <div class="pc-rows"><span>دخول <b>${f(p.entry)}</b></span><span>استوب <b>${f(p.stop)}</b></span>
         <span>هدف ١ <b>${f(p.tp1)}</b></span><span>هدف ٢ <b>${f(p.tp2)}</b></span></div>
       <div class="pc-why">${p.state === "ready" ? (p.caution_ar || p.why_ar) : "السعر لسه مجاش للدخول — استنى يرجع للمنطقة."}</div>
+      ${p.invalidation ? `<div class="pc-invalid">إلغاء القراءة: ${p.invalidation.note_ar}</div>` : ""}
+      ${p.provisional ? `<div class="pc-prov">مبدئي: ${p.provisional_ar || "بيتحدث مع كل شمعة مقفولة."}</div>` : ""}
       <div class="pc-actions">
         <button class="primary" id="planSave">سجّل الصفقة (ورقي)</button>
         <button id="planAsk">ليه؟</button>
@@ -700,6 +710,22 @@ function renderQuote(a) {
   el.className = "chg " + (pct >= 0 ? "up" : "down");
 }
 
+function renderMtfSentence(a) {
+  const el = $("mtfSentence");
+  if (!el) return;
+  const rows = (a.mtf || []).filter((r) => r.bias && r.bias !== "unknown");
+  const bull = rows.filter((r) => r.bias === "bullish").map((r) => r.tf_ar);
+  const bear = rows.filter((r) => r.bias === "bearish").map((r) => r.tf_ar);
+  if (!rows.length) { el.textContent = ""; return; }
+  if (bull.length && bear.length) {
+    el.innerHTML = `<b>تعارض:</b> ${bull.join("، ")} صاعد، و${bear.join("، ")} هابط — يعني مفيش اتجاه واحد على كل الفريمات، والأفضل تستنى تأكيد بدل ما تدخل في نص الحيطة.`;
+  } else if (bull.length) {
+    el.innerHTML = `<b>متفق:</b> كل الفريمات صاعدة (${bull.join("، ")}) — الاتجاه واحد على الكل.`;
+  } else {
+    el.innerHTML = `<b>متفق:</b> كل الفريمات هابطة (${bear.join("، ")}) — الاتجاه واحد على الكل.`;
+  }
+}
+
 function renderMtf(a) {
   const bar = $("mtfBar");
   bar.innerHTML = "";
@@ -710,6 +736,23 @@ function renderMtf(a) {
     el.title = row.note || "";
     bar.appendChild(el);
   });
+}
+
+function renderFreshness(a) {
+  const el = $("freshness");
+  if (!el || !a) return;
+  const b = a.basis || {};
+  const last = b.last_closed_t || (a.candles && a.candles.length ? a.candles[a.candles.length - 1].t : null);
+  const fmt = (t) => {
+    if (!t) return "—";
+    const d = new Date(t * 1000);
+    return d.toLocaleString("ar-EG", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  };
+  const price = Number(a.price).toFixed(a.digits);
+  const delay = last ? Math.max(0, Math.round(Date.now() / 1000 - last)) : null;
+  const delayTxt = delay == null ? "" : delay < 3600 ? ` · متأخر ${Math.round(delay / 60)} د` : ` · متأخر ${Math.round(delay / 3600)} س`;
+  el.textContent = `آخر شمعة مقفولة ${fmt(last)} · السعر ${price}${delayTxt}`;
+  el.title = (b.rule_ar || "") + " — " + (a.source && a.source.kind === "live" ? "بيانات حقيقية" : "بيانات متأخرة أو تجريبية");
 }
 
 function renderSource(src) {
@@ -726,6 +769,34 @@ function renderSource(src) {
       ? "بيانات تجريبية - مش أسعار سوق حقيقية"
       : `بيانات محفوظة من آخر تحديث ناجح (${when}) - المصدر مش راد دلوقتي`;
     showBanner(short + (src.kind === "demo" && src.note ? "" : ""), src.kind === "demo");
+  }
+}
+
+function showToast(text) {
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 1800);
+}
+
+function copyPriceAt(ev) {
+  if (!hitTags.length || !overlay) return;
+  const r = overlay.getBoundingClientRect();
+  const x = ev.clientX - r.left;
+  const y = ev.clientY - r.top;
+  const hit = hitTags.slice().reverse().find((t) => x >= t.x - 2 && x <= t.x + t.w + 2 && y >= t.y - 2 && y <= t.y + t.h + 2);
+  if (!hit) return;
+  const d = hit.digits == null ? 2 : hit.digits;
+  const text = hit.to != null && Number(hit.to) !== Number(hit.price)
+    ? `${Number(hit.price).toFixed(d)} - ${Number(hit.to).toFixed(d)}`
+    : Number(hit.price).toFixed(d);
+  const done = () => showToast("اتنسخ السعر: " + text);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => showToast("السعر: " + text));
+  } else {
+    showToast("السعر: " + text);
   }
 }
 
@@ -836,7 +907,7 @@ function closeSymbolMenu() {
 }
 
 function buildSuggestions() {
-  const items = ["حلل الذهب", "إيه الخطة؟", "قارن الفريمات", "اعرض الفجوات", "اعرض السيولة", "امسح الرسومات"];
+  const items = ["جرّب مثال على الذهب", "إيه الخطة؟", "قارن الفريمات", "اعرض الفجوات", "اعرض السيولة", "امسح الرسومات"];
   const wrap = $("suggestions");
   wrap.innerHTML = "";
   items.forEach((t) => {
@@ -844,7 +915,7 @@ function buildSuggestions() {
     b.className = "sugg";
     b.type = "button";
     b.textContent = t;
-    b.onclick = () => sendChat(t);
+    b.onclick = () => sendChat(t === "جرّب مثال على الذهب" ? askText() : t);
     wrap.appendChild(b);
   });
   const mine = document.createElement("button");
@@ -891,6 +962,7 @@ function bindEvents() {
     sendChat(value);
   };
 
+  if (overlay) overlay.addEventListener("click", copyPriceAt);
   $("btnAnalyze").onclick = () => runCommand(askText());
   $("btnClear").onclick = () => { addMessage("user", "امسح الرسومات"); clearDrawings(true); addMessage("bot", "مسحت الرسومات. قولي «حلل» لو عايز ترجعها."); scrollChat(true); };
   $("btnFit").onclick = () => { chart.timeScale().fitContent(); scheduleRedraw(); };
