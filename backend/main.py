@@ -176,6 +176,10 @@ def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     A walkthrough frame carrying nineteen marks is exactly what he objected to.
     The entry frame keeps the few extra pieces the trade needs.
     """
+    if is_entry:
+        # the entry frame is where he acts: it carries the whole set, already
+        # de-duplicated by finalize, instead of a handful of highlights
+        return a
     price = a.get("price") or 0
     drawings = a.get("drawings") or []
     mid = lambda d: ((d.get("price_from") or 0) + (d.get("price_to") or d.get("price_from") or 0)) / 2

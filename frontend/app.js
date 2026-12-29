@@ -106,7 +106,7 @@ function buildThemePanel() {
    line naming it. Nothing here changes what the engine decided; it only
    controls how much of it is on screen at a given moment. */
 let reveal = null;
-const REVEAL_STEP_MS = 240;
+const REVEAL_STEP_MS = 350;
 const REVEAL_MAX_STEPS = 22;
 const REVEAL_ORDER = { orderblocks: 1, fvg: 2, structure: 3, liquidity: 4, ranges: 5, sessions: 6, sr: 7, plan: 8 };
 let tip = null;

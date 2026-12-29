@@ -372,6 +372,58 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 DEAD = ("invalidated", "filled", "inverted")
 
 
+def _band(d: Dict[str, Any]) -> tuple:
+    a = d.get("price_from")
+    b = d.get("price_to", a)
+    if a is None:
+        return (0.0, 0.0)
+    if b is None:
+        b = a
+    return (min(a, b), max(a, b))
+
+
+def _dedupe(drawings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Collapse marks that describe the same place on the chart.
+
+    Two order blocks whose price bands sit on top of each other are one zone
+    drawn twice, not two facts. Overlap of 70% of the smaller band, in the same
+    module and subtype, means one of them goes; the live, newer one stays.
+    """
+    out: List[Dict[str, Any]] = []
+    for d in drawings:
+        if d.get("kind") not in ("zone", "level"):
+            out.append(d)
+            continue
+        lo, hi = _band(d)
+        dup = None
+        for k in out:
+            if k.get("kind") != d.get("kind") or k.get("module") != d.get("module"):
+                continue
+            if k.get("subtype") != d.get("subtype"):
+                continue
+            klo, khi = _band(k)
+            smaller = min(hi - lo, khi - klo)
+            overlap = min(hi, khi) - max(lo, klo)
+            if smaller <= 0:
+                same = abs((hi + lo) / 2 - (khi + klo) / 2) < 1e-9
+            else:
+                same = overlap >= 0.7 * smaller
+            if same:
+                dup = k
+                break
+        if dup is None:
+            out.append(d)
+            continue
+        # keep the live one, and the newer one when both are live
+        d_dead = d.get("status") in DEAD
+        k_dead = dup.get("status") in DEAD
+        if k_dead and not d_dead:
+            out[out.index(dup)] = d
+        elif k_dead == d_dead and (d.get("t_from") or 0) > (dup.get("t_from") or 0):
+            out[out.index(dup)] = d
+    return out
+
+
 def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[Dict[str, Any]]:
     """Close every zone at the bar that killed it and keep only what matters.
 
@@ -398,8 +450,9 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
         dead = [d for d in items if d.get("status") in DEAD]
         live.sort(key=lambda d: abs((d["price_from"] + d["price_to"]) / 2 - price))
         dead.sort(key=lambda d: d.get("t_from") or 0, reverse=True)
-        keep.extend(live[:3])
-        keep.extend(dead[:2])
+        # the whole ICT set stays; it is thinned by placement, not by count
+        keep.extend(live[:7])
+        keep.extend(dead[:3])
     # support/resistance and break lines: only the few that matter near price
     sr_lv = [d for d in keep if d.get("kind") == "level" and d.get("subtype") in ("support", "resistance")]
     if sr_lv:
@@ -419,16 +472,9 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     if len(breaks) > 2:
         keep = [d for d in keep if d not in breaks]
         keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-6:])
-    # one chart, one read: keep a handful of marks, not a wall of them
-    budget = {"orderblocks": 1, "fvg": 1}
-    for mod, cap in budget.items():
-        zones_mod = [d for d in keep if d.get("kind") == "zone" and d.get("module") == mod]
-        if len(zones_mod) > cap:
-            zones_mod.sort(key=lambda d: abs((d["price_from"] + d["price_to"]) / 2 - price))
-            drop = set(id(x) for x in zones_mod[cap:])
-            keep = [d for d in keep if id(d) not in drop]
-    # support/resistance lines are context, not a read: the zones carry that job
-    keep = [d for d in keep if not (d.get("kind") == "level" and d.get("subtype") in ("support", "resistance"))]
+    # nothing is dropped for being one mark too many. Two marks that sit on the
+    # same price band are the same mark twice, and that is what gets collapsed.
+    keep = _dedupe(keep)
     # sessions: only the previous day's high and low
     keep = [d for d in keep if not (d.get("module") == "sessions" and d.get("subtype") not in ("pdh", "pdl"))]
     # ranges: OTE plus the equilibrium line, which is part of the read he compares
