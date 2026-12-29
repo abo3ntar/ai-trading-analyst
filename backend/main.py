@@ -97,14 +97,19 @@ def candles(symbol: str = Query("XAUUSD"), tf: str = Query("15m"), limit: int = 
 @app.get("/api/analyze")
 def analyze(symbol: str = Query("XAUUSD"), tf: str = Query("15m"),
             modules: Optional[str] = Query(None, description="comma separated module keys"),
+            frames: Optional[str] = Query(None, description="comma separated extra timeframes to draw"),
             allow_demo: bool = Query(True)):
     inst = symbols.get(symbol)
     enabled = [m.strip() for m in modules.split(",") if m.strip()] if modules else None
+    extra_frames = [f.strip() for f in frames.split(",") if f.strip()] if frames else []
     try:
-        data, source, warnings = provider.fetch_bundle(inst["symbol"], tf, orchestrator.MTF_FRAMES,
+        data, source, warnings = provider.fetch_bundle(inst["symbol"], tf,
+                                                       orchestrator.MTF_FRAMES + extra_frames,
                                                        allow_demo=allow_demo)
         result = orchestrator.analyze(inst["symbol"], inst["name_ar"], tf, data, source,
                                       enabled_modules=enabled)
+        if extra_frames:
+            result = _add_frames(result, inst, data, source, tf, extra_frames, enabled)
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         return _err(str(exc))
@@ -113,6 +118,29 @@ def analyze(symbol: str = Query("XAUUSD"), tf: str = Query("15m"),
     result["mtf_text_ar"] = narrator.mtf_text(result)
     result["label_ar"] = inst["label_ar"]
     result["source"] = source
+    return result
+
+
+def _add_frames(result: Dict[str, Any], inst: Dict[str, Any], data: Dict[str, Any],
+                source: Dict[str, Any], tf: str, frames: List[str],
+                enabled: Optional[List[str]]) -> Dict[str, Any]:
+    """Draw the requested extra frames on the same chart, capped so it stays readable."""
+    added: List[str] = []
+    for frame in frames:
+        if frame == tf or not data.get(frame):
+            continue
+        try:
+            other = orchestrator.analyze(inst["symbol"], inst["name_ar"], frame, data, source,
+                                         enabled_modules=enabled)
+        except Exception:  # noqa: BLE001 - one thin frame must not kill the analysis
+            continue
+        picked = [d for d in other["drawings"] if d["module"] in ("orderblocks", "fvg", "liquidity", "sr")][:10]
+        for d in picked:
+            d["id"] = "%s@%s" % (d["id"], frame)
+            d["from_frame"] = frame
+        result["drawings"].extend(picked)
+        added.append(frame)
+    result["frames_drawn"] = [tf] + added
     return result
 
 
@@ -137,9 +165,15 @@ def chat(body: ChatIn) -> Any:
         return {"reply_ar": parsed["reply_ar"], "intent": "clear", "symbol": inst["symbol"],
                 "tf": tf, "action": {"type": "clear"}}
 
+    wanted_frames = parsed.get("frames") or [tf]
     try:
-        data, source, warnings = provider.fetch_bundle(target_symbol["symbol"], tf, orchestrator.MTF_FRAMES)
-        result = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], tf, data, source)
+        data, source, warnings = provider.fetch_bundle(target_symbol["symbol"], tf,
+                                                       orchestrator.MTF_FRAMES + wanted_frames)
+        result = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], tf, data, source,
+                                      enabled_modules=parsed.get("modules") or None)
+        if len(wanted_frames) > 1:
+            result = _add_frames(result, target_symbol, data, source, tf, wanted_frames,
+                                 parsed.get("modules") or None)
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         return _err("مش قادر أجيب بيانات %s دلوقتي: %s" % (target_symbol["name_ar"], exc))
@@ -160,9 +194,12 @@ def chat(body: ChatIn) -> Any:
     else:
         reply = narrator.summary(result)
 
+    if len(wanted_frames) > 1:
+        reply = parsed.get("understood_ar", "") + "\n" + reply
     result["summary_ar"] = reply
     return {
         "reply_ar": reply,
+        "understood_ar": parsed.get("understood_ar"),
         "intent": intent,
         "symbol": target_symbol["symbol"],
         "tf": tf,

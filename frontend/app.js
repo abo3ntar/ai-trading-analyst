@@ -671,8 +671,20 @@ function bindEvents() {
   $("btnClear").onclick = () => { addMessage("user", "امسح الرسومات"); clearDrawings(true); addMessage("bot", "مسحت الرسومات. قولي «حلل» لو عايز ترجعها."); scrollChat(true); };
   $("btnFit").onclick = () => { chart.timeScale().fitContent(); scheduleRedraw(); };
 
-  $("panelToggle").onclick = () => $("assistant").classList.toggle("open");
-  $("btnClosePanel").onclick = () => $("assistant").classList.remove("open");
+  $("panelToggle").onclick = () => {
+    $("assistant").classList.toggle("open");
+    if (window.__resizeChart) setTimeout(window.__resizeChart, 240);
+  };
+  $("btnExpand").onclick = () => {
+    const on = document.body.classList.toggle("immersive");
+    $("btnExpand").setAttribute("aria-pressed", String(on));
+    $("btnExpand").title = on ? "رجّع الشريط" : "الشارت بكامل الشاشة";
+    setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 60);
+  };
+  $("btnClosePanel").onclick = () => {
+    $("assistant").classList.remove("open");
+    if (window.__resizeChart) setTimeout(window.__resizeChart, 240);
+  };
   $("btnVoice").onclick = () => {
     state.voiceOn = !state.voiceOn;
     $("btnVoice").setAttribute("aria-pressed", String(state.voiceOn));

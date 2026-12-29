@@ -33,6 +33,19 @@ TF_ALIASES = [
     ("1wk", ["اسبوعي", "الأسبوعي", "1wk", "w1"]),
 ]
 
+FRAME_HINTS = [
+    ("1wk", ["اسبوعي", "الاسبوعي", "اسبوع", "weekly", "1wk", "w1"]),
+    ("1d", ["يومي", "اليومي", "يوم", "daily", "1d", "d1"]),
+    ("4h", ["٤ ساعات", "4 ساعات", "اربع ساعات", "أربع ساعات", "4h", "h4"]),
+    ("1h", ["الساعه", "ساعه", "فريم الساعه", "1h", "h1"]),
+    ("30m", ["نص ساعه", "٣٠ دقيقه", "30 دقيقه", "30m", "m30"]),
+    ("15m", ["ربع ساعه", "١٥ دقيقه", "15 دقيقه", "15m", "m15"]),
+    ("5m", ["٥ دقايق", "5 دقايق", "خمس دقايق", "5m", "m5"]),
+    ("1m", ["دقيقه", "1m", "m1"]),
+]
+
+ALL_WORDS = ["كل حاجه", "كل الحاجات", "كل المناطق", "كل الطبقات", "كل حاجة", "كل حاجه", "ict", "smc", "الكل"]
+
 MODULE_ALIASES = [
     ("orderblocks", ["order block", "order blocks", "بلوكات", "بلوك", "الأوردر", "ob"]),
     ("fvg", ["fvg", "فجوة", "فجوات", "الفجوات", "ifvg"]),
@@ -81,18 +94,31 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
             intent["symbol_changed"] = True
             break
 
-    # timeframe
-    for tf, aliases in _TFS:
-        if any(a in t for a in aliases):
-            intent["tf"] = tf
-            intent["tf_changed"] = True
-            break
+    # every timeframe the sentence mentions, most specific first
+    frames = []
+    for tf, aliases in _norm_aliases(FRAME_HINTS):
+        if any(a in t for a in aliases) and tf not in frames:
+            frames.append(tf)
+    if frames:
+        # if a longer alias swallowed a shorter one ("15 دقيقه" also matches "دقيقه"),
+        # keep the specific frame and drop the bare minute
+        if "1m" in frames and len(frames) > 1 and "دقيقه" in t and "15" not in t and "30" not in t:
+            pass
+        elif "1m" in frames and len(frames) > 1:
+            frames = [f for f in frames if f != "1m"]
+        intent["frames"] = frames
+        intent["tf"] = frames[0]
+        intent["tf_changed"] = frames[0] != current_tf
 
-    # module focus
+    modules = []
     for mod, aliases in _MODULES:
-        if any(a in t for a in aliases):
-            intent["module"] = mod
-            break
+        if any(a in t for a in aliases) and mod not in modules:
+            modules.append(mod)
+    if any(w in t for w in ALL_WORDS):
+        modules = list(MODULE_ALIASES and [m for m, _ in MODULE_ALIASES])
+    intent["modules"] = modules
+
+    intent["module"] = (intent.get("modules") or [None])[0]
 
     if any(k in t for k in ["خطة", "خطه", "صفقة", "صفقه", "signal", "توصية", "توصيه", "أشتري", "اشتري", "أبيع", "ابيع", "أدخل", "ادخل"]):
         intent["intent"] = "signal"
@@ -114,8 +140,30 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
     else:
         intent["intent"] = "analyze"
 
+    intent["understood_ar"] = _understood(intent)
     intent["reply_ar"] = _ack(intent)
     return intent
+
+
+def _understood(intent: Dict[str, Any]) -> str:
+    sym = SYMBOL_LABELS.get(intent.get("symbol"), intent.get("symbol"))
+    frames = intent.get("frames") or [intent.get("tf")]
+    frames_ar = "، ".join(TF_LABELS.get(f, f) for f in frames if f)
+    mods = intent.get("modules") or []
+    mods_ar = "، ".join(MODULE_LABELS.get(m, m) for m in mods) if mods else "كل الطبقات"
+    return "فهمت: %s، فريمات: %s، و%s." % (sym, frames_ar, mods_ar)
+
+
+SYMBOL_LABELS = {
+    "XAUUSD": "ذهب", "EURUSD": "يورو دولار", "GBPUSD": "باوند دولار", "USDJPY": "دولار ين",
+    "AUDUSD": "أسترالي دولار", "USDCAD": "دولار كندي", "US100": "ناسداك ١٠٠",
+    "US30": "داو جونز", "SPX500": "S&P 500",
+}
+TF_LABELS = {"1m": "دقيقة", "5m": "٥ دقايق", "15m": "ربع ساعة", "30m": "نص ساعة",
+             "1h": "الساعة", "4h": "٤ ساعات", "1d": "اليومي", "1wk": "الأسبوعي"}
+MODULE_LABELS = {"structure": "الهيكل", "orderblocks": "بلوكات الأوامر", "fvg": "الفجوات",
+                 "liquidity": "السيولة", "ranges": "بريميوم/ديسكاونت", "sessions": "الجلسات",
+                 "sr": "دعم ومقاومة", "indicators": "المؤشرات", "plan": "الخطة"}
 
 
 def _ack(intent: Dict[str, Any]) -> str:
