@@ -17,6 +17,7 @@ const MODULES = [
   ["sessions", "جلسات", "#af7ac5"],
   ["sr", "دعم/مقاومة", "#e67e22"],
   ["indicators", "متوسطات", "#7f8c8d"],
+  ["plan", "الخطة", "#4f8cff"],
 ];
 
 const state = {
@@ -398,6 +399,7 @@ function applyAnalysis(a, opts) {
   if (!opts.keepView) chart.timeScale().fitContent();
   renderQuote(a);
   renderMtf(a);
+  renderPlan(a);
   renderSource(a.source);
   renderSymbolMenu($("symSearch") ? $("symSearch").value : "");
   updateTfRow();
@@ -407,6 +409,60 @@ function applyAnalysis(a, opts) {
   // the canvas is sized from layout: re-measure once the new data has settled
   if (window.__resizeChart) { window.__resizeChart(); setTimeout(window.__resizeChart, 80); setTimeout(window.__resizeChart, 400); }
   scheduleRedraw();
+}
+
+function renderPlan(a) {
+  const card = $("planCard");
+  const p = a.signal || {};
+  const d = a.digits;
+  const f = (v) => (v == null ? "—" : Number(v).toFixed(d));
+  if (p.state === "ready" || p.state === "pending") {
+    card.className = "plan-card ready";
+    card.innerHTML = `
+      <div class="pc-head"><span>${p.state === "ready" ? "خطة" : "خطة معلّقة"} ${p.direction_ar} · ${a.display_ar}</span>
+        <span class="pc-badge">${Number(p.rr).toFixed(2)}R</span></div>
+      <div class="pc-rows"><span>دخول <b>${f(p.entry)}</b></span><span>استوب <b>${f(p.stop)}</b></span>
+        <span>هدف ١ <b>${f(p.tp1)}</b></span><span>هدف ٢ <b>${f(p.tp2)}</b></span></div>
+      <div class="pc-why">${p.state === "ready" ? (p.caution_ar || p.why_ar) : "السعر لسه مجاش للدخول — استنى يرجع للمنطقة."}</div>
+      <div class="pc-actions">
+        <button class="primary" id="planSave">سجّل الصفقة (ورقي)</button>
+        <button id="planAsk">ليه؟</button>
+      </div>`;
+    const save = $("planSave");
+    save.onclick = async () => {
+      save.disabled = true;
+      try {
+        const res = await fetch("/api/paper/open", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ symbol: a.symbol, tf: a.tf, direction: p.direction,
+                                 entry: p.entry, stop: p.stop, target: p.tp1, lots: 0.01,
+                                 note: "من الخطة على " + a.tf }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.message_ar || "مشكلة");
+        save.textContent = "اتسجلت ✓";
+        addMessage("user", "سجّل الصفقة");
+        addMessage("bot", `اتسجلت صفقة ${p.direction_ar} ورقية على ${a.display_ar}: دخول ${f(p.entry)}، استوب ${f(p.stop)}، هدف ${f(p.tp1)}. مش فلوس حقيقية.`);
+        scrollChat(true);
+      } catch (e) {
+        save.disabled = false;
+        save.textContent = "مش قدرت أسجلها";
+      }
+    };
+    $("planAsk").onclick = () => runCommand("ليه الخطة دي؟");
+  } else if (p.state === "watch") {
+    card.className = "plan-card watch";
+    card.innerHTML = `
+      <div class="pc-head"><span>مراقبة · ${a.display_ar}</span><span class="pc-badge">مش دخول</span></div>
+      <div class="pc-why">${p.reason_ar || ""}</div>
+      <div class="pc-actions"><button id="planAsk">اشرحلي</button></div>`;
+    $("planAsk").onclick = () => runCommand("ليه مفيش صفقة؟");
+  } else {
+    card.className = "plan-card none";
+    card.innerHTML = `<div class="pc-head"><span>مفيش صفقة</span><span class="pc-badge">امتناع</span></div>
+      <div class="pc-why">${p.reason_ar || "التحليل مش بيسمح بصفقة دلوقتي."}</div>`;
+  }
+  card.hidden = false;
 }
 
 function renderQuote(a) {
@@ -545,7 +601,7 @@ function closeSymbolMenu() {
 }
 
 function buildSuggestions() {
-  const items = ["حلل الذهب", "قارن الفريمات", "اعرض الفجوات", "اعرض السيولة", "امسح الرسومات", "اشرح التحليل"];
+  const items = ["حلل الذهب", "إيه الخطة؟", "قارن الفريمات", "اعرض الفجوات", "اعرض السيولة", "امسح الرسومات"];
   const wrap = $("suggestions");
   wrap.innerHTML = "";
   items.forEach((t) => {

@@ -94,7 +94,9 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
             intent["module"] = mod
             break
 
-    if any(k in t for k in ["امسح", "شيل الرسومات", "مسح", "clear", "نضف الشارت"]):
+    if any(k in t for k in ["خطة", "خطه", "صفقة", "صفقه", "signal", "توصية", "توصيه", "أشتري", "اشتري", "أبيع", "ابيع", "أدخل", "ادخل"]):
+        intent["intent"] = "signal"
+    elif any(k in t for k in ["امسح", "شيل الرسومات", "مسح", "clear", "نضف الشارت"]):
         intent["intent"] = "clear"
     elif any(k in t for k in ["قارن", "مقارنة", "compare", "كل الفريمات", "جميع الفريمات", "الفريمات"]):
         intent["intent"] = "compare"
@@ -119,6 +121,8 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
 def _ack(intent: Dict[str, Any]) -> str:
     sym = intent.get("symbol")
     tf = intent.get("tf")
+    if intent["intent"] == "signal":
+        return "بجهزلك خطة صفقة من التحليل الحالي، ولو مفيش صفقة مناسبة هقولك ليه."
     if intent["intent"] == "clear":
         return "مسحت الرسومات. لو عايز ترجعها قولي «حلل» تاني."
     if intent["intent"] == "compare":

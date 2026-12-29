@@ -21,7 +21,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from . import levels, liquidity, sr, structure, zones
+from . import levels, liquidity, signals, sr, structure, zones
 from .core import Candle, TF_AR, digits_for, last_atr
 
 MTF_FRAMES = ["1wk", "1d", "4h", "1h", "15m", "5m"]
@@ -35,6 +35,7 @@ MODULES = {
     "sessions": "الجلسات و PDH/PDL",
     "sr": "دعم ومقاومة واتجاه",
     "indicators": "المؤشرات",
+    "plan": "خطة الصفقة",
 }
 
 
@@ -207,6 +208,12 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         "warnings": warnings,
         "modules": MODULES,
     }
+    # one plan built from everything above; it may also be "no plan", honestly
+    plan = signals.build(result)
+    result["signal"] = plan
+    if plan.get("drawings"):
+        result["drawings"].extend(plan["drawings"])
+        result["counts"]["plan"] = len(plan["drawings"])
     return result
 
 

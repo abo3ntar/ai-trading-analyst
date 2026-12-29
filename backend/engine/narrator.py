@@ -138,6 +138,20 @@ def explain_all(a: Dict[str, Any]) -> str:
     return "أسباب الرسومات:\n" + "\n".join(seen)
 
 
+def signal_text(plan: Dict[str, Any]) -> str:
+    if plan and plan.get("state") == "watch":
+        return "مراقبة مش دخول: " + plan["reason_ar"] + ((" " + plan["caution_ar"]) if plan.get("caution_ar") else "")
+    if not plan or plan.get("state") != "ready":
+        reason = (plan or {}).get("reason_ar") or "مفيش خطة دلوقتي."
+        return "مفيش صفقة: " + reason
+    d = 2
+    head = "الخطة" if plan.get("state") == "ready" else "خطة معلّقة (السعر لسه مجاش للدخول)"
+    return ("%s: %s %s. الدخول %s، الاستوب %s، الهدف الأول %s، الهدف التاني %s، "
+            "والمخاطرة للربح %.2fR.\n%s\n%s"
+            % (head, plan["direction_ar"], plan["display_ar"], plan["entry"], plan["stop"],
+               plan["tp1"], plan["tp2"], plan["rr"], plan["why_ar"], plan["invalidation_ar"]))
+
+
 def zones_text(a: Dict[str, Any], module: str) -> str:
     items = [d for d in a["drawings"] if d["module"] == module]
     if not items:

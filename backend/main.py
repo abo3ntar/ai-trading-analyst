@@ -149,7 +149,9 @@ def chat(body: ChatIn) -> Any:
     result["source"] = source
 
     intent = parsed["intent"]
-    if intent == "compare":
+    if intent == "signal":
+        reply = narrator.signal_text(result.get("signal") or {})
+    elif intent == "compare":
         reply = narrator.mtf_text(result)
     elif intent == "explain":
         reply = narrator.explain_drawing(result, parsed["drawing_id"]) if parsed.get("drawing_id") else narrator.explain_all(result)
