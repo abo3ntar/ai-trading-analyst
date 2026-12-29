@@ -101,8 +101,11 @@ def _post(url: str, payload: Dict[str, Any], headers: Dict[str, str]) -> Dict[st
 
 
 def _ask_gemini(message: str, key: str) -> str:
+    # the model name has to come from the API, not from memory: Google retires
+    # old ones and answers a retired name with 404 "no longer available"
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
     url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-           "gemini-2.0-flash:generateContent?key=" + key)
+           + model + ":generateContent?key=" + key)
     payload = {
         "system_instruction": {"parts": [{"text": SYSTEM}]},
         "contents": [{"role": "user", "parts": [{"text": message}]}],
