@@ -448,6 +448,8 @@ function drawOverlay() {
     coords.forEach((p, i) => {
       const lbl = p.label || "";
       if (!lbl || lbl.length > 2) return;
+      // a swing outside the window leaves a half letter at the edge: skip it
+      if (p.x < 10 || p.x > rightEdge - 10) return;
       const up = i % 2 === 0;
       ctx.fillText(lbl, Math.max(8, Math.min(p.x, rightEdge - 8)), p.y + (up ? -6 : 11));
     });
