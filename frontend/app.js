@@ -430,7 +430,7 @@ function drawOverlay() {
   // that killed it. Nothing runs to the viewport edge any more.
   const liveEnd = Math.min(rightEdge, (lastX == null ? rightEdge : lastX) + 40);
   const zoneEnd = (d, x1) => {
-    const t = d.invalidated_at || d.t_to;
+    const t = d.invalidated_at || d.filled_at || d.t_to;
     const x = t ? xOf(t) : null;
     if (x != null) return Math.max(x1 + 4, Math.min(x, liveEnd));
     return Math.min(liveEnd, anchoredEnd(x1, 40));
