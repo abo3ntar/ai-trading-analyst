@@ -29,8 +29,8 @@ from . import symbols
 
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
 YAHOO_ALT = "https://query2.finance.yahoo.com/v8/finance/chart/{ticker}"
-UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/125.0 Safari/537.36")
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(os.path.dirname(__file__), "..", "..", "data"))
 CACHE_DIR = os.path.join(DATA_DIR, "cache")
@@ -39,8 +39,8 @@ _cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _last_error: Optional[str] = None
 _last_request_at = 0.0
 _down_until = 0.0          # circuit breaker: stop hammering a throttled upstream
-MIN_GAP = 0.35             # be a polite client: at most ~3 requests/second
-DOWN_SECONDS = 90
+MIN_GAP = 0.4              # be a polite client: at most ~2.5 requests/second
+DOWN_SECONDS = 30
 
 
 def _cache_get(key: str, ttl: int) -> Optional[Dict[str, Any]]:
@@ -60,6 +60,32 @@ def _cache_put(key: str, value: Dict[str, Any]) -> None:
 def _disk_path(key: str) -> str:
     safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in key)
     return os.path.join(CACHE_DIR, safe + ".json")
+
+
+def seed_cache() -> int:
+    """Copy the bundled market snapshot into the runtime cache if it is empty.
+
+    A fresh instance then has real (clearly stale-labelled) candles instead of
+    generated ones when the upstream is throttled.
+    """
+    bundled = os.path.join(os.path.dirname(__file__), "..", "..", "data", "cache")
+    copied = 0
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        if not os.path.isdir(bundled):
+            return 0
+        for name in os.listdir(bundled):
+            if not name.endswith(".json"):
+                continue
+            target = os.path.join(CACHE_DIR, name)
+            if os.path.exists(target):
+                continue
+            with open(os.path.join(bundled, name), "rb") as src, open(target, "wb") as dst:
+                dst.write(src.read())
+            copied += 1
+    except OSError:
+        return copied
+    return copied
 
 
 def _disk_get(key: str) -> Optional[Dict[str, Any]]:
@@ -148,7 +174,7 @@ def _download(ticker: str, interval: str, rng: str) -> Dict[str, Any]:
     last_exc: Optional[Exception] = None
     payload: Optional[Dict[str, Any]] = None
 
-    for attempt in range(3):
+    for attempt in range(5):
         gap = time.time() - _last_request_at
         if gap < MIN_GAP:
             time.sleep(MIN_GAP - gap)
@@ -161,7 +187,7 @@ def _download(ticker: str, interval: str, rng: str) -> Dict[str, Any]:
             _last_request_at = time.time()
             if resp.status_code in (429, 999):
                 last_exc = RuntimeError("rate limit (%d)" % resp.status_code)
-                time.sleep(0.6 + attempt * 0.9)
+                time.sleep(1.0 + attempt * 1.5)
                 continue
             resp.raise_for_status()
             payload = resp.json()
@@ -169,10 +195,10 @@ def _download(ticker: str, interval: str, rng: str) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             _last_request_at = time.time()
             last_exc = exc
-            time.sleep(0.4 + attempt * 0.6)
+            time.sleep(0.6 + attempt * 1.0)
 
     if payload is None:
-        raise RuntimeError("تعذر الوصول للمصدر بعد ٣ محاولات: %s" % last_exc)
+        raise RuntimeError("تعذر الوصول للمصدر بعد ٥ محاولات: %s" % last_exc)
 
     return parse_chart_payload(payload)
 

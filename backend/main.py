@@ -32,6 +32,32 @@ app.add_middleware(
 @app.on_event("startup")
 def _startup() -> None:
     journal.init()
+    provider.seed_cache()
+
+
+@app.get("/api/debug/sources")
+def debug_sources() -> Dict[str, Any]:
+    """Which upstream feeds answer from this host. Read-only diagnostics."""
+    import httpx as _httpx
+    tests = {
+        "yahoo_q1": "https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=15m&range=5d&events=div%2Csplits",
+        "yahoo_q2": "https://query2.finance.yahoo.com/v8/finance/chart/GC=F?interval=15m&range=5d&events=div%2Csplits",
+        "stooq": "https://stooq.com/q/d/l/?s=xauusd&i=d",
+        "frankfurter": "https://api.frankfurter.app/latest?from=EUR&to=USD",
+        "coingecko": "https://api.coingecko.com/api/v3/ping",
+        "binance": "https://api.binance.com/api/v3/ping",
+        "twelvedata": "https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=15min&outputsize=5&apikey=demo",
+    }
+    out: Dict[str, Any] = {}
+    for name, url in tests.items():
+        try:
+            r = _httpx.get(url, timeout=12.0, follow_redirects=True,
+                           headers={"User-Agent": provider.UA, "Accept": "application/json,text/csv,*/*"})
+            out[name] = {"status": r.status_code, "bytes": len(r.content),
+                         "head": r.text[:60].replace(chr(10), " ")}
+        except Exception as exc:  # noqa: BLE001
+            out[name] = {"error": type(exc).__name__}
+    return {"from": "render" if os.environ.get("RENDER") else "local", "tests": out}
 
 
 def _err(message: str, status: int = 502) -> JSONResponse:
