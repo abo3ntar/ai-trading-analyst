@@ -203,7 +203,7 @@ def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     # the break is drawn on the level that was broken; the label alone is not the
     # break. Keep the two newest break lines even though they share the subtype.
     brk = [d for d in drawings if d.get("module") == "structure"
-           and d.get("kind") == "level" and d.get("subtype") in ("bos", "choch")]
+           and d.get("kind") in ("level", "trendline") and d.get("subtype") in ("bos", "choch")]
     brk.sort(key=lambda d: (d.get("t_to") or d.get("t_from") or 0), reverse=True)
     keep.extend(brk[:2])
     pick(["bsl", "ssl"])

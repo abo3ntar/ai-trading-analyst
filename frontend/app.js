@@ -573,11 +573,23 @@ function drawOverlay() {
       const x1 = xOf(d.p1.t), y1 = yOf(d.p1.price);
       const x2 = xOf(d.p2.t), y2 = yOf(d.p2.price);
       if ([x1, y1, x2, y2].some((v) => v == null) || x2 === x1) return;
+      // a break is one short diagonal from the swing to the candle that broke it;
+      // only a trend line carries on to the right edge
+      const isBreak = d.subtype === "bos" || d.subtype === "choch";
       const slope = (y2 - y1) / (x2 - x1);
-      const yEnd = y2 + slope * (rightEdge - x2);
-      ctx.strokeStyle = rgba(markupColor(d), 0.55);
-      ctx.lineWidth = 1.1;
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(rightEdge, yEnd); ctx.stroke();
+      const yEnd = isBreak ? y2 : y2 + slope * (rightEdge - x2);
+      ctx.strokeStyle = rgba(markupColor(d), isBreak ? 0.8 : 0.55);
+      ctx.lineWidth = isBreak ? 1.2 : 1.1;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(isBreak ? x2 : rightEdge, yEnd); ctx.stroke();
+      if (isBreak && d.label) {
+        // the name sits above the line, clear of the candles
+        const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+        const above = y2 <= y1;
+        ctx.font = "700 9px Cairo, system-ui, sans-serif";
+        ctx.fillStyle = rgba(markupColor(d), 0.9);
+        ctx.textAlign = "center";
+        ctx.fillText(d.label, Math.max(14, Math.min(mx, rightEdge - 14)), my + (above ? -6 : 13));
+      }
       return;
     }
     const y = yOf(d.price_from);

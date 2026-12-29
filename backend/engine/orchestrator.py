@@ -190,16 +190,20 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         # visible on the chart and not only named in the note
         lines = []
         for ev in (internal["events"][-6:] + external["events"][-4:]):
+            # a break is a diagonal from the swing that was broken to the candle
+            # that broke it, the way a hand draws it: not a horizontal level
             lines.append({
                 "id": "lvl-%s-%s-%s" % (ev["type"].lower(), ev["structure"], ev["t"]),
-                "kind": "level", "module": "structure", "subtype": ev["type"].lower(),
+                "kind": "trendline", "module": "structure", "subtype": ev["type"].lower(),
                 "direction": ev["direction"],
                 "name_ar": "خط كسر الهيكل" if ev["type"] == "BOS" else "خط تغير الطابع",
                 "name_en": ev["type"], "tf": tf,
-                # a break line covers the swing that was broken and the candle that
-                # broke it, and stops there: it never runs to the right edge
+                # from the swing that was broken to the point that broke it, and
+                # it stops there: one short diagonal, no extension
+                "p1": {"t": ev.get("level_t", ev["t"]), "price": ev["level"]},
+                "p2": {"t": ev["t"], "price": ev.get("break_price", ev["level"])},
                 "t_from": ev.get("level_t", ev["t"]), "t_to": ev["t"],
-                "price_from": ev["level"], "price_to": ev["level"],
+                "price_from": ev["level"], "price_to": ev.get("break_price", ev["level"]),
                 "status": "confirmed", "reason_ar": ev["reason_ar"],
                 "color": "#2ecc71" if ev["direction"] == "bull" else "#e74c3c",
                 "label": ev["type"], "from_structure": ev["structure"],
@@ -475,7 +479,7 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
             items = [d for d in liq_lv if d["subtype"] == side]
             items.sort(key=lambda d: abs(d["price_from"] - price))
             keep.extend(items[:1])
-    breaks = [d for d in keep if d.get("kind") == "level" and d.get("subtype") in ("bos", "choch")]
+    breaks = [d for d in keep if d.get("kind") in ("level", "trendline") and d.get("subtype") in ("bos", "choch")]
     if len(breaks) > 2:
         keep = [d for d in keep if d not in breaks]
         keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-6:])
@@ -497,9 +501,9 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     deduped = []
     # the break line is the break; the label that shares its price is the tag.
     # Sort lines first so the line survives and the tag is what gets dropped.
-    for d in sorted(keep, key=lambda x: (0 if x.get("kind") == "level" else 1,
+    for d in sorted(keep, key=lambda x: (0 if x.get("kind") in ("level", "trendline") else 1,
                                          -(x.get("t_from") or 0))):
-        if d.get("kind") in ("level", "label") and d.get("subtype") in ("bos", "choch"):
+        if d.get("kind") in ("level", "label", "trendline") and d.get("subtype") in ("bos", "choch"):
             key = (d["subtype"], round(float(d.get("price_from") or 0), 3), d.get("direction"))
             if key in seen:
                 continue
@@ -525,10 +529,18 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
                         break
         deduped = [d for d in deduped if id(d) not in drop]
 
+    # break diagonals are unique drawings: cap them by recency, never fold them by price
+    diag = [d for d in deduped if d.get("kind") == "trendline" and d.get("subtype") in ("bos", "choch")]
+    if len(diag) > 3:
+        diag.sort(key=lambda d: d.get("t_to") or d.get("t_from") or 0, reverse=True)
+        drop = set(id(x) for x in diag[3:])
+        deduped = [d for d in deduped if id(d) not in drop]
     # the same break caught on two swings is one break: fold repeats inside a hair of each other
     seen_break = []
     drop = set()
-    for d in sorted(deduped, key=lambda x: x.get("t_from") or 0, reverse=True):
+    # lines first, tags second: a tag must never be the reason a drawn break goes
+    for d in sorted(deduped, key=lambda x: (0 if x.get("kind") in ("trendline", "level") else 1,
+                                            -(x.get("t_from") or 0))):
         if d.get("kind") in ("level", "label") and d.get("subtype") in ("bos", "choch"):
             px = float(d.get("price_from") or 0)
             if any(abs(px - p2) <= price * 0.0005 for p2 in seen_break):
