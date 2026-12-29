@@ -114,26 +114,6 @@ def analyze(symbol: str = Query("XAUUSD"), tf: str = Query("15m"),
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         return _err(str(exc))
-    walk: List[Dict[str, Any]] = []
-    try:
-        for f in _walk_frames(tf, wanted_frames):
-            if f == tf:
-                sub = result
-            else:
-                mods = parsed.get("modules") or None
-                if TF_RANK.get(f, 0) > TF_RANK.get(tf, 0):
-                    # higher frames answer direction, not entries: structure,
-                    # the strong block and liquidity are the whole story there
-                    mods = ["structure", "orderblocks", "liquidity", "ranges"]
-                sub = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], f, data, source,
-                                           enabled_modules=mods)
-            walk.append({"tf": f, "tf_ar": narrator.tf_ar(f), "is_entry": f == tf,
-                         "narration_ar": narrator.frame_line(sub, is_entry=(f == tf)),
-                         "analysis": sub})
-    except Exception:  # noqa: BLE001
-        traceback.print_exc()
-        walk = []
-
     result["warnings"] = warnings + result.get("warnings", [])
     result["summary_ar"] = narrator.summary(result)
     result["mtf_text_ar"] = narrator.mtf_text(result)
@@ -331,13 +311,18 @@ def chat(body: ChatIn) -> Any:
             if f == tf:
                 sub = result
             else:
-                mods = parsed.get("modules") or None
                 if TF_RANK.get(f, 0) > TF_RANK.get(tf, 0):
                     # higher frames answer direction, not entries: structure,
                     # the strong block and liquidity are the whole story there
                     mods = ["structure", "orderblocks", "liquidity", "ranges"]
+                else:
+                    # the entry frame always runs the full engine: a walk that
+                    # loses its order blocks because a model named one module
+                    # would have nothing to point at
+                    mods = None
                 sub = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], f, data, source,
                                            enabled_modules=mods)
+            _walk_prune(sub, f == tf)
             walk.append({"tf": f, "tf_ar": narrator.tf_ar(f), "is_entry": f == tf,
                          "narration_ar": narrator.frame_line(sub, is_entry=(f == tf)),
                          "analysis": sub})
