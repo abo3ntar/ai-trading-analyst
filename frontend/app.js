@@ -182,7 +182,8 @@ function revealItems(a) {
     if (px !== py) return px - py;
     return Math.abs(mid(x) - price) - Math.abs(mid(y) - price);
   });
-  return items.slice(0, REVEAL_MAX_STEPS);
+  const cap = state.voiceOn ? 10 : REVEAL_MAX_STEPS;
+  return items.slice(0, cap);
 }
 
 /* clean mode: the chart is the whole product while the analyst works */
@@ -227,6 +228,17 @@ function startReveal(a, onDone) {
 
 function revealTick(ts) {
   if (!reveal) return;
+  // the pen waits for the voice: a line is spoken, then the next element starts
+  // drawing. Capped, so a stuck voice can never freeze the chart.
+  if (state.voiceOn && isSpeaking()) {
+    if (reveal.holdFrom == null) reveal.holdFrom = ts;
+    if (ts - reveal.holdFrom < 4500) {
+      reveal.lastTs = ts;
+      requestAnimationFrame(revealTick);
+      return;
+    }
+  }
+  reveal.holdFrom = null;
   if (reveal.lastTs == null) reveal.lastTs = ts;
   const dt = Math.min(120, ts - reveal.lastTs);
   reveal.lastTs = ts;
