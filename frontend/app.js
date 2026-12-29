@@ -99,6 +99,7 @@ function initChart() {
 
   const resize = () => {
     const rect = host.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
     dpr = window.devicePixelRatio || 1;
     overlay.width = Math.max(1, Math.floor(rect.width * dpr));
     overlay.height = Math.max(1, Math.floor(rect.height * dpr));
@@ -107,8 +108,12 @@ function initChart() {
     chart.applyOptions({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
     scheduleRedraw();
   };
+  window.__resizeChart = resize;
   new ResizeObserver(resize).observe(host);
   resize();
+  setTimeout(resize, 120);
+  setTimeout(resize, 600);
+  window.addEventListener("load", resize);
 
   chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleRedraw);
   chart.subscribeCrosshairMove(onCrosshair);
@@ -397,6 +402,8 @@ function applyAnalysis(a) {
   $("symName").textContent = a.display_ar;
   $("symCode").textContent = a.symbol;
   $("chartLegend").innerHTML = legendHtml(a.candles[a.candles.length - 1]);
+  // the canvas is sized from layout: re-measure once the new data has settled
+  if (window.__resizeChart) { window.__resizeChart(); setTimeout(window.__resizeChart, 80); setTimeout(window.__resizeChart, 400); }
   scheduleRedraw();
 }
 
