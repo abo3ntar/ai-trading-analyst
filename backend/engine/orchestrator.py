@@ -445,12 +445,17 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
             buckets.setdefault(d.get("module", ""), []).append(d)
         else:
             keep.append(d)
-    for _, items in buckets.items():
+    for module, items in buckets.items():
         live = [d for d in items if d.get("status") not in DEAD]
         dead = [d for d in items if d.get("status") in DEAD]
         live.sort(key=lambda d: abs((d["price_from"] + d["price_to"]) / 2 - price))
         dead.sort(key=lambda d: d.get("t_from") or 0, reverse=True)
-        # the whole ICT set stays; it is thinned by placement, not by count
+        if module == "orderblocks":
+            # he asked twice: three or four blocks, the ones price can actually
+            # react from. A block nobody is trading is noise.
+            keep.extend(live[:4])
+            continue
+        # the rest of the ICT set stays; it is thinned by placement, not by count
         keep.extend(live[:7])
         keep.extend(dead[:3])
     # support/resistance and break lines: only the few that matter near price

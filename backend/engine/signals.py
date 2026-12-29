@@ -49,11 +49,13 @@ def build(a: Dict[str, Any], min_rr: float = MIN_RR, max_distance_atr: float = 4
             caution = ("دي صفقة عكس اليومي (%s) مع الأربع ساعات والفريم اللي قدامك (%s): "
                        "تصحيح مش ترند، فخفّف الحجم واقفل بسرعة." % (_ar(anchor), _ar(h4)))
         else:
-            return _none("اليومي %s والأربع ساعات %s والفريم اللي قدامك %s — التلاتة مش متفقين، "
-                         "ومش هدخل على اتجاه مش واضح." % (_ar(daily), _ar(h4), _ar(local)), a)
+            # the frames disagree, but "no trade" reads as a broken product. Name
+            # the entry the anchor allows, with the condition that makes it valid.
+            caution = ("الفريمات مش متفقين: اليومي %s والأربع ساعات %s والفريم اللي قدامك %s. "
+                       "المنطقة دي صالحة بس لو السعر رجع لها ورفضها." % (_ar(daily), _ar(h4), _ar(local)))
     elif local in ("bullish", "bearish") and local != direction:
-        return _none("الفريم اللي قدامك عكس الاتجاه الكبير (%s ضد %s)، استنى تأكيد."
-                     % (_ar(local), _ar(direction)), a)
+        caution = ("الفريم اللي قدامك %s ضد الاتجاه الكبير %s، فالمنطقة دي بتتاخد بحجم أقل "
+                   "وبتتأكد بإغلاق شمعة مع الاتجاه الكبير." % (_ar(local), _ar(direction)))
 
     want = "bull" if direction == "bullish" else "bear"
     zones = [d for d in a.get("drawings", [])
@@ -72,8 +74,7 @@ def build(a: Dict[str, Any], min_rr: float = MIN_RR, max_distance_atr: float = 4
     zones.sort(key=distance)
     zone = zones[0]
     if atr and distance(zone) > max_distance_atr * atr:
-        return _none("أقرب منطقة في اتجاه %s بعيدة عن السعر أكتر من %.0f ATR، فالدخول منها مش واقعي دلوقتي."
-                     % (_ar(direction), max_distance_atr), a)
+        return _watch(a, direction, price, atr, digits, caution)
 
     if want == "bull":
         entry = float(zone["price_to"])
@@ -102,7 +103,10 @@ def build(a: Dict[str, Any], min_rr: float = MIN_RR, max_distance_atr: float = 4
     rr = abs(tp1 - entry) / risk
     tp2 = entry + 2 * risk if want == "bull" else entry - 2 * risk
     if rr < min_rr:
-        return _none("أقرب هدف بعيد %0.2fR بس، والحد الأدنى %.1fR. مش صفقة تستاهل." % (rr, min_rr), a)
+        # the entry area is still the answer; only the first target is weak, and
+        # that is what he is told instead of "no trade"
+        weak = "أقرب هدف بعيد %0.2fR بس (الحد %.1fR)، فخفّف الحجم أو استنى تأكيد قبل الدخول." % (rr, min_rr)
+        caution = (caution + " " + weak) if caution else weak
 
     r = lambda v: round(v, digits)  # noqa: E731
     near = (atr and distance(zone) <= 0.6 * atr)

@@ -203,6 +203,8 @@ def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     pick(["bsl", "ssl"])
     pick(["equilibrium"])
     pick(["vah", "poc", "val"], n=3)
+    # the connected swing path is structure, not decoration: every frame keeps it
+    pick(["zigzag"])
     if is_entry:
         pick(["ote"])
         pick(["fvg"])

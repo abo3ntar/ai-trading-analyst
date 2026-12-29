@@ -476,11 +476,19 @@ function drawOverlay() {
       .filter((p) => p.x != null && p.y != null);
     if (coords.length < 2) return;
     const stroke = markupColor(d);
-    ctx.strokeStyle = rgba(stroke, 0.55);
-    ctx.lineWidth = 1.1;
+    // one connected path through every swing, the way a hand draws structure:
+    // a dot on each pivot, a line from each pivot to the next
+    ctx.strokeStyle = rgba(stroke, 0.85);
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
     coords.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.stroke();
+    ctx.fillStyle = rgba(stroke, 0.9);
+    coords.forEach((p) => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    });
     // the last leg carries on to the right edge, the way the reference's
     // diagonals run across the chart instead of stopping at the last swing
     const last = coords[coords.length - 1];
