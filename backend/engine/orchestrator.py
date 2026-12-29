@@ -36,6 +36,7 @@ MODULES = {
     "sr": "دعم ومقاومة واتجاه",
     "indicators": "المؤشرات",
     "plan": "خطة الصفقة",
+    "volume": "بروفايل الحجم",
 }
 
 
@@ -95,6 +96,72 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 
     drawings: List[Dict[str, Any]] = []
     counts: Dict[str, int] = {}
+
+    def volume_profile(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """VAH / POC / VAL from real volume-at-price over the visible window.
+
+        Every candle's volume is spread across the price range it actually
+        traded, so a wide bar does not count as one point. The value area is the
+        usual seventy percent of volume around the point of control.
+        """
+        win = items[-60:]
+        if len(win) < 12 or not any((c.get("v") or 0) > 0 for c in win):
+            return []
+        lo = min(float(c["l"]) for c in win)
+        hi = max(float(c["h"]) for c in win)
+        if hi <= lo:
+            return []
+        bins = 40
+        step = (hi - lo) / bins
+        hist = [0.0] * bins
+        for c in win:
+            v = float(c.get("v") or 0)
+            if v <= 0:
+                continue
+            a = max(0, min(bins - 1, int((float(c["l"]) - lo) / step)))
+            b = max(0, min(bins - 1, int((float(c["h"]) - lo) / step)))
+            share = v / (b - a + 1)
+            for i in range(a, b + 1):
+                hist[i] += share
+        total = sum(hist)
+        if total <= 0:
+            return []
+        poc_i = max(range(bins), key=lambda i: hist[i])
+        chosen = {poc_i}
+        acc = hist[poc_i]
+        left = right = poc_i
+        while acc < total * 0.70 and (left > 0 or right < bins - 1):
+            lv = hist[left - 1] if left > 0 else -1
+            rv = hist[right + 1] if right < bins - 1 else -1
+            if rv >= lv:
+                right += 1
+                acc += hist[right]
+                chosen.add(right)
+            else:
+                left -= 1
+                acc += hist[left]
+                chosen.add(left)
+        val = lo + min(chosen) * step
+        vah = lo + (max(chosen) + 1) * step
+        poc = lo + (poc_i + 0.5) * step
+        t0, t1 = int(win[0]["t"]), int(win[-1]["t"])
+        out = []
+        for sub, price_at, name, label in (
+            ("vah", vah, "أعلى منطقة القيمة", "VAH"),
+            ("poc", poc, "نقطة التحكم", "POC"),
+            ("val", val, "أدنى منطقة القيمة", "VAL"),
+        ):
+            out.append({
+                "id": "vol-%s-%s" % (sub, tf), "kind": "level", "module": "volume", "subtype": sub,
+                "direction": "neutral", "name_ar": name, "name_en": label, "tf": tf,
+                "t_from": t0, "t_to": t1, "price_from": price_at, "price_to": price_at,
+                "status": "active",
+                "reason_ar": "بروفايل الحجم على آخر %d شمعة: %s عند %.2f" % (len(win), label, price_at),
+                "color": "#95a5a6", "label": label,
+            })
+        return out
+
+    add(volume_profile(candles), "volume")
 
     def add(items: List[Dict[str, Any]], module: str) -> None:
         if module not in enabled:

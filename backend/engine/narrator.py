@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Optional
 
 DISCLAIMER = "ده تحليل فني مش توصية، والقرار قرارك."
 
+TF_RANK_ORDER = {"1m": 1, "5m": 2, "15m": 3, "30m": 4, "1h": 5, "4h": 6, "1d": 7, "1wk": 8}
+
 TF_AR = {"1m": "الدقيقة", "5m": "٥ دقايق", "15m": "ربع ساعة", "30m": "نص ساعة",
          "1h": "الساعة", "4h": "٤ ساعات", "1d": "اليومي", "1wk": "الأسبوعي"}
 
@@ -234,6 +236,46 @@ def frame_line(a: Dict[str, Any], is_entry: bool = False) -> str:
         else:
             line += " ومفيش دخول من هنا دلوقتي."
     return line
+
+
+def why_text(walk: List[Dict[str, Any]], entry: Dict[str, Any]) -> str:
+    """Three to five sentences that connect the frames, in his language.
+
+    Built only from what the engine computed for each frame: each one's bias,
+    whether the entry frame agrees, and the level that cancels the read.
+    """
+    if not walk:
+        return ""
+    d = entry.get("digits", 2)
+    steps = sorted(walk, key=lambda s: TF_RANK_ORDER.get(s.get("tf"), 0), reverse=True)
+    lines: List[str] = []
+    top = steps[0]
+    top_bias = bias_word((top.get("analysis", {}).get("structure") or {}).get("trend", "ranging"))
+    lines.append("الصورة الكبيرة على فريم %s %s، وده اللي بيحدد اتجاه اليوم."
+                 % (tf_ar(top.get("tf", "")), top_bias))
+    if len(steps) > 2:
+        mid = steps[1]
+        mid_bias = bias_word((mid.get("analysis", {}).get("structure") or {}).get("trend", "ranging"))
+        if mid_bias == top_bias:
+            lines.append("وفريم %s ماشي معاه (%s)، يعني الحركة مش تصحيح عكس الترند."
+                         % (tf_ar(mid.get("tf", "")), mid_bias))
+        else:
+            lines.append("لكن فريم %s %s، وده تصحيح جوه الترند مش انعكاس، وعشان كده الدخول لازم يكون من منطقة واضحة مش من نص الحركة."
+                         % (tf_ar(mid.get("tf", "")), mid_bias))
+    entry_bias = bias_word((entry.get("structure") or {}).get("trend", "ranging"))
+    sig = entry.get("signal") or {}
+    if entry_bias == top_bias:
+        lines.append("فريم الدخول %s متفق مع الفريم الكبير (%s)، وده اللي بيخلي الصفقة تستاهل."
+                     % (tf_ar(entry.get("tf", "")), entry_bias))
+    else:
+        lines.append("فريم الدخول %s %s، يعني مخالف للفريم الكبير، والقراءة دي أضعف وبتتاخد بحجم أقل."
+                     % (tf_ar(entry.get("tf", "")), entry_bias))
+    if sig.get("state") in ("ready", "pending"):
+        lines.append("الدخول من %s، واللي يلغي القراءة كلها %s."
+                     % (fmt(sig.get("entry"), d), (sig.get("invalidation") or {}).get("note_ar", "كسر المنطقة")))
+    else:
+        lines.append("مفيش دخول من هنا دلوقتي، وأول ما السعر ياخد المستوى اللي فوق أو تحت ويأكده هيتحدث الكلام.")
+    return " ".join(lines[:5])
 
 
 def zones_text(a: Dict[str, Any], module: str) -> str:

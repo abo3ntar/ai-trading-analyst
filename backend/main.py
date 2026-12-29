@@ -405,6 +405,7 @@ def chat(body: ChatIn) -> Any:
         "module": parsed.get("module"),
         "intent_source": parsed.get("intent_source"),
         "walk": walk,
+        "why_ar": narrator.why_text(walk, result),
         "analysis": result,
         "action": {"type": "render", "symbol": target_symbol["symbol"], "tf": tf},
     }
