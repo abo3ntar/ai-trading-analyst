@@ -1327,6 +1327,9 @@ async function runWalk(steps, finalReply) {
     applyAnalysis(step.analysis);
     await wait(650);
     await revealStep(step.analysis);
+    // a frame he cannot see is a frame he cannot read: hold it long enough to
+    // register before the chart moves down
+    await wait(3200);
     await speakWait(step.narration_ar);
     addMessage("bot", step.narration_ar);
     await wait(350);
