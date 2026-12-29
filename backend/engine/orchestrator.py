@@ -377,6 +377,29 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
             seen.add(key)
         deduped.append(d)
     deduped.sort(key=lambda d: (d.get("t_from") or 0))
+
+    # a sweep already names the level it took: the level tag underneath it is a second label on one price
+    sweeps = [d for d in deduped if d.get("label") == "SWEEP"]
+    if sweeps:
+        drop = set()
+        for lv in deduped:
+            if lv.get("kind") == "level" and lv.get("subtype") in ("bsl", "ssl"):
+                for sw in sweeps:
+                    if abs(float(lv.get("price_from") or 0) - float(sw.get("price_from") or 0)) <= price * 0.0025:
+                        drop.add(id(lv))
+                        break
+        deduped = [d for d in deduped if id(d) not in drop]
+
+    # nothing stacks at the price line: two tags in the neighbourhood, the rest lives in the panel
+    if price:
+        near = [d for d in deduped
+                if d.get("kind") in ("label", "level")
+                and d.get("subtype") not in ("entry", "invalidation")
+                and abs(float(d.get("price_from") or 0) - price) <= price * 0.006]
+        if len(near) > 2:
+            near.sort(key=lambda d: abs(float(d.get("price_from") or 0) - price))
+            drop = set(id(x) for x in near[2:])
+            deduped = [d for d in deduped if id(d) not in drop]
     return deduped
 
 
