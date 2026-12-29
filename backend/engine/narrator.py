@@ -11,6 +11,13 @@ from typing import Any, Dict, List, Optional
 
 DISCLAIMER = "ده تحليل فني مش توصية، والقرار قرارك."
 
+TF_AR = {"1m": "الدقيقة", "5m": "٥ دقايق", "15m": "ربع ساعة", "30m": "نص ساعة",
+         "1h": "الساعة", "4h": "٤ ساعات", "1d": "اليومي", "1wk": "الأسبوعي"}
+
+
+def tf_ar(tf: str) -> str:
+    return TF_AR.get(tf, tf)
+
 
 def fmt(value: Optional[float], digits: int = 2) -> str:
     if value is None:
@@ -31,7 +38,7 @@ def summary(a: Dict[str, Any]) -> str:
     lines: List[str] = []
 
     lines.append(
-        "تمام، حللت %s على فريم %s. السعر الحالي %s." % (a["display_ar"], a["tf"], price)
+        "تمام، حللت %s على فريم %s. السعر الحالي %s." % (a["display_ar"], tf_ar(a["tf"]), price)
     )
 
     # higher timeframe first
@@ -43,7 +50,7 @@ def summary(a: Dict[str, Any]) -> str:
 
     lines.append(
         "على فريم %s الهيكل %s%s." % (
-            a["tf"], bias_word(st["trend"]),
+            tf_ar(a["tf"]), bias_word(st["trend"]),
             "" if st["swing_trend"] == st["trend"] else " (القمم والقيعان بتقول %s)" % bias_word(st["swing_trend"]),
         )
     )
@@ -117,7 +124,7 @@ def explain_drawing(a: Dict[str, Any], drawing_id: str) -> str:
         "confirmed": "متأكدة",
     }.get(target.get("status", ""), target.get("status", ""))
     return "%s على فريم %s، المنطقة %s، الحالة: %s. السبب: %s" % (
-        target["name_ar"], target["tf"], rng, status_ar, target["reason_ar"])
+        target["name_ar"], tf_ar(target["tf"]), rng, status_ar, target["reason_ar"])
 
 
 def explain_all(a: Dict[str, Any]) -> str:
@@ -138,7 +145,7 @@ def zones_text(a: Dict[str, Any], module: str) -> str:
     names = {"orderblocks": "بلوكات الأوامر", "fvg": "الفجوات السعرية", "liquidity": "مستويات السيولة",
              "sr": "الدعم والمقاومة", "sessions": "مستويات الجلسات", "ranges": "مناطق البريميوم والديسكاونت"}
     d = a["digits"]
-    lines = ["%s على %s:" % (names.get(module, module), a["tf"])]
+    lines = ["%s على %s:" % (names.get(module, module), tf_ar(a["tf"]))]
     for it in items[:6]:
         lines.append("• %s: %s - %s (%s)" % (it["name_ar"], fmt(it["price_from"], d), fmt(it["price_to"], d), it["status"]))
     return "\n".join(lines)

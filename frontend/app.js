@@ -643,10 +643,10 @@ function describeModule(key, showing) {
   if (!a) return showing ? `بوريك طبقة ${label}.` : `خبيت طبقة ${label}.`;
   const items = a.drawings.filter((d) => d.module === key);
   if (!showing) return `خبيت طبقة ${label} من الشارت.`;
-  if (!items.length) return `مفيش ${label} على فريم ${a.tf} دلوقتي.`;
+  if (!items.length) return `مفيش ${label} على فريم ${TF_AR[a.tf] || a.tf} دلوقتي.`;
   const d = a.digits;
   const first = items.slice(0, 2).map((x) => `${x.name_ar} ${Number(x.price_from).toFixed(d)}-${Number(x.price_to).toFixed(d)}`);
-  return `${label} على ${a.tf}: ${items.length} عنصر. ${first.join("، ")}${items.length > 2 ? " وغيرها." : ""}`;
+  return `${label} على ${TF_AR[a.tf] || a.tf}: ${items.length} عنصر. ${first.join("، ")}${items.length > 2 ? " وغيرها." : ""}`;
 }
 
 async function runCommand(text) {
