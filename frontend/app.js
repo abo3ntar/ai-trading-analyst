@@ -40,7 +40,7 @@ let chart, candleSeries, volumeSeries, overlay, ctx, dpr = 1, redrawQueued = fal
    Ready themes plus his own picks for candles, background and grid. Saved on
    the device, so it survives a reload. */
 const THEMES = {
-  gold:  { name: "gold",  label: "ذهبي",  bg: "#0b0d11", grid: "#1a1e25", up: "#e9c583", down: "#8a6a35", text: "#efe6d6" },
+  gold:  { name: "gold",  label: "ذهبي",  bg: "#0f1013", grid: "#1b1714", up: "#efd2b0", down: "#8a5636", text: "#efe6d6" },
   dark:  { name: "dark",  label: "داكن",  bg: "#080b11", grid: "#151d2a", up: "#22ab74", down: "#e8564f", text: "#dfe7f3" },
   light: { name: "light", label: "فاتح",  bg: "#f7f9fd", grid: "#e3e9f3", up: "#0e9f6e", down: "#e02424", text: "#16203a" },
   navy:  { name: "navy",  label: "كحلي",  bg: "#0b1526", grid: "#17263f", up: "#38d39f", down: "#ff6b6b", text: "#e6eefc" },
