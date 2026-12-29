@@ -94,10 +94,15 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
             intent["symbol_changed"] = True
             break
 
+    # "ربع ساعة" contains "ساعة", so resolve the compound phrases first or the
+    # sentence silently switches to the hourly frame
+    t_frames = (t.replace("ربع ساعه", "15 دقيقه").replace("نص ساعه", "30 دقيقه")
+                 .replace("ربع ساعة", "15 دقيقة").replace("نص ساعة", "30 دقيقة"))
+
     # every timeframe the sentence mentions, most specific first
     frames = []
     for tf, aliases in _norm_aliases(FRAME_HINTS):
-        if any(a in t for a in aliases) and tf not in frames:
+        if any(a in t_frames for a in aliases) and tf not in frames:
             frames.append(tf)
     if frames:
         # if a longer alias swallowed a shorter one ("15 دقيقه" also matches "دقيقه"),
