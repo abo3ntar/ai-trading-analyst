@@ -146,6 +146,13 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
         intent["reply_ar"] = "بوريك منطقة الدخول والإبطال والأهداف."
         return intent
 
+    if any(k in t for k in ["افحص الوحدات", "اختبر الوحدات", "فحص الوحدات", "اختبار الوحدات",
+                            "modules", "الوحدات شغالة", "الوحدات"]):
+        intent["intent"] = "modules"
+        intent["understood_ar"] = "فهمت: عايز فحص لكل وحدة تحليل بقاعدتها ونتيجتها."
+        intent["reply_ar"] = "بفحص كل وحدة على الشارت اللي قدامك."
+        return intent
+
     if any(k in t for k in ["خطة", "خطه", "صفقة", "صفقه", "signal", "توصية", "توصيه", "أشتري", "اشتري", "أبيع", "ابيع", "أدخل", "ادخل"]):
         intent["intent"] = "signal"
     elif any(k in t for k in ["امسح", "شيل الرسومات", "مسح", "clear", "نضف الشارت"]):

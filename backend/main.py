@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from .backtest import engine as backtest_engine
 from .backtest import store as journal
 from .data import provider, symbols
-from .engine import commands, intent_llm, ladder, narrator, orchestrator, strategies
+from .engine import commands, intent_llm, ladder, narrator, orchestrator, selftest, strategies
 
 APP_VERSION = "0.1.0"
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend")
@@ -398,6 +398,21 @@ def intent_preview(body: IntentIn) -> Dict[str, Any]:
                                     "understood_ar": rules.get("understood_ar")}}
 
 
+@app.get("/api/modules")
+def modules_check(symbol: str = Query("XAUUSD"), tf: str = Query("15m")) -> Any:
+    """Every analysis module answering for itself, with its rule and its numbers."""
+    inst = symbols.get(symbol)
+    try:
+        data, source, warnings = provider.fetch_bundle(inst["symbol"], tf, orchestrator.MTF_FRAMES)
+        a = orchestrator.analyze(inst["symbol"], inst["name_ar"], tf, data, source)
+    except Exception as exc:  # noqa: BLE001
+        return _err(str(exc))
+    out = selftest.run(a)
+    out["source"] = source
+    out["warnings"] = warnings + (a.get("warnings") or [])
+    return out
+
+
 @app.post("/api/chat")
 def chat(body: ChatIn) -> Any:
     inst = symbols.get(body.symbol)
@@ -523,6 +538,10 @@ def chat(body: ChatIn) -> Any:
         reply = "ماشي، بكمّل من نفس التحليل.\n" + report["text_ar"]
     elif report and intent == "show_entry":
         reply = _entry_reply(report)
+    elif intent == "modules":
+        test = selftest.run(result)
+        result["modules_test"] = test
+        reply = selftest.text(test)
     elif intent == "signal":
         reply = narrator.signal_text(result.get("signal") or {}, result)
     elif intent == "compare":
