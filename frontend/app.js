@@ -633,7 +633,10 @@ function drawOverlay() {
     const tag = (() => {
       // his question was «فين المقاومة دي؟»: every mark carries its price on the
       // chart, not only in the panel
-      const base = (d.module === "orderblocks" && d.name_en) ? d.name_en : shortName(d);
+      // the reference names its zones by side, whatever kind of block it is
+      const base = d.module === "orderblocks"
+        ? (d.direction === "bear" ? "Strong High" : "Weak Low")
+        : shortName(d);
       if (!base) return "";
       const lo = Math.min(d.price_from ?? 0, d.price_to ?? d.price_from ?? 0);
       const hi = Math.max(d.price_from ?? 0, d.price_to ?? d.price_from ?? 0);
