@@ -253,6 +253,35 @@ def _entry_reply(r: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _breaks_visible(a: Dict[str, Any]) -> Dict[str, Any]:
+    """A break whose swing sits outside the loaded window must still be readable.
+
+    The engine draws a break as a diagonal from the broken swing to the candle
+    that broke it. When that swing is older than the candles on screen the line
+    lands off-canvas and the label disappears with it, which is exactly the
+    «مش شايف BOS على الموجات» complaint. In that case the break is drawn as a
+    horizontal line at the broken level, from the left edge of the window to the
+    breaking candle, which is how it is read on a chart anyway.
+    """
+    candles = a.get("candles") or []
+    if not candles:
+        return a
+    t0 = int(candles[0]["t"])
+    for d in a.get("drawings") or []:
+        if d.get("subtype") not in ("bos", "choch"):
+            continue
+        t_from = d.get("t_from")
+        if d.get("kind") != "trendline" or t_from is None or int(t_from) >= t0:
+            continue
+        level = (d.get("p1") or {}).get("price", d.get("price_from"))
+        d["kind"] = "level"
+        d["t_from"] = t0
+        d["price_from"] = level
+        d["price_to"] = level
+        d["reason_ar"] = (d.get("reason_ar") or "") + " (الموجة اللي اتكسرت قبل المدى المعروض، فالخط مرسوم عند المستوى المكسور)"
+    return a
+
+
 def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     """One frame, one story, at the depth that frame deserves.
 
@@ -518,6 +547,7 @@ def chat(body: ChatIn) -> Any:
                                            enabled_modules=mods)
             _walk_prune(sub, f == tf)
             _ensure_marks(sub, f == tf)
+            _breaks_visible(sub)
             per_frame[f] = sub
             walk.append({"tf": f, "tf_ar": narrator.tf_ar(f), "is_entry": f == tf,
                          "narration_ar": narrator.frame_line(sub, is_entry=(f == tf)),
