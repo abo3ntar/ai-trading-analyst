@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from .backtest import engine as backtest_engine
 from .backtest import store as journal
 from .data import provider, symbols
-from .engine import commands, intent_llm, narrator, orchestrator, strategies
+from .engine import commands, intent_llm, ladder, narrator, orchestrator, strategies
 
 APP_VERSION = "0.1.0"
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "frontend")
@@ -170,6 +170,41 @@ def _walk_frames(entry_tf: str, wanted: List[str]) -> List[str]:
     # three higher frames and then the entry: truncating after the entry was
     # appended used to cut the entry off the end of the walk entirely
     return frames[:3] + [entry_tf]
+
+
+def _ensure_marks(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
+    """A frame in the walk must have at least one thing to point at.
+
+    A frame that draws nothing is a step he cannot see, and the old walk simply
+    dropped it. The ladder cannot drop a rung: when the prune leaves the frame
+    empty, put its own swing levels back, because those are real prices from
+    that frame's candles.
+    """
+    if a.get("drawings"):
+        return a
+    st = a.get("structure") or {}
+    candles = a.get("candles") or []
+    last_t = int(candles[-1]["t"]) if candles else 0
+    digits = int(a.get("digits") or 2)
+    marks: List[Dict[str, Any]] = []
+    for key, sub, label, color in (("last_swing_high", "swing_high", "قمة", "#e74c3c"),
+                                   ("last_swing_low", "swing_low", "قاع", "#2ecc71")):
+        swing = st.get(key) or {}
+        price = swing.get("price")
+        if price is None:
+            continue
+        marks.append({
+            "id": "fallback-%s-%s" % (sub, a.get("tf")),
+            "kind": "level", "module": "structure", "subtype": sub,
+            "direction": "bear" if sub == "swing_high" else "bull",
+            "name_ar": "آخر %s على الفريم" % label, "name_en": sub, "tf": a.get("tf"),
+            "t_from": int(swing.get("t") or last_t), "t_to": last_t,
+            "price_from": round(float(price), digits), "price_to": round(float(price), digits),
+            "status": "active", "color": color, "label": label,
+            "reason_ar": "آخر %s مؤكدة على فريم %s، وهي المرجع اللي الهيكل بيتقاس منه" % (label, a.get("tf")),
+        })
+    a["drawings"] = marks
+    return a
 
 
 def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
@@ -365,19 +400,22 @@ def chat(body: ChatIn) -> Any:
                 "tf": tf, "action": {"type": "clear"}}
 
     wanted_frames = parsed.get("frames") or [tf]
-    # The entry frame is the frame he trades, not the finest frame that exists.
-    # «كل الفريمات» used to expand to the whole catalogue and drag the entry down
-    # to 1m, where nothing is drawn: he saw talk and an empty chart.
+    intent = parsed["intent"]
+    # The ladder is the product: 4h says which way, 1h says where, 15m says when.
+    # A request that names one frame gets that frame; everything else walks the
+    # three, always in that order, always ending on the entry frame.
     named_frames = [f for f in wanted_frames if f in TF_RANK]
-    if named_frames:
-        if "15m" in named_frames or len(named_frames) >= 3:
-            tf = "15m"
-        else:
-            tf = min(named_frames, key=lambda f: TF_RANK[f])
-        parsed["tf"] = tf
+    explicit_frames = bool(parsed.get("frames"))
+    ladder_mode = (len(named_frames) >= 2) or (intent in ("analyze", "compare") and not explicit_frames)
+    if ladder_mode:
+        tf = "15m"
+    elif named_frames:
+        tf = min(named_frames, key=lambda f: TF_RANK[f])
+    parsed["tf"] = tf
+    walk_frames = list(ladder.LADDER) if ladder_mode else _walk_frames(tf, wanted_frames)
     try:
         data, source, warnings = provider.fetch_bundle(target_symbol["symbol"], tf,
-                                                       orchestrator.MTF_FRAMES + wanted_frames)
+                                                       orchestrator.MTF_FRAMES + walk_frames)
         result = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], tf, data, source,
                                       enabled_modules=parsed.get("modules") or None)
         if len(wanted_frames) > 1:
@@ -388,15 +426,16 @@ def chat(body: ChatIn) -> Any:
         return _err("مش قادر أجيب بيانات %s دلوقتي: %s" % (target_symbol["name_ar"], exc))
 
     walk: List[Dict[str, Any]] = []
+    per_frame: Dict[str, Dict[str, Any]] = {}
     try:
-        for f in _walk_frames(tf, wanted_frames):
+        for f in walk_frames:
             if f == tf:
                 sub = result
             else:
                 if TF_RANK.get(f, 0) > TF_RANK.get(tf, 0):
                     # higher frames answer direction, not entries: structure,
-                    # the strong block and liquidity are the whole story there
-                    mods = ["structure", "orderblocks", "liquidity", "ranges"]
+                    # the strong block, liquidity and the premium/discount read
+                    mods = ["structure", "orderblocks", "liquidity", "ranges", "sessions"]
                 else:
                     # the entry frame always runs the full engine: a walk that
                     # loses its order blocks because a model named one module
@@ -405,11 +444,8 @@ def chat(body: ChatIn) -> Any:
                 sub = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], f, data, source,
                                            enabled_modules=mods)
             _walk_prune(sub, f == tf)
-            if not (sub.get("drawings") or []) and f != tf:
-                # a frame with nothing to point at is a step he cannot see:
-                # drop it rather than narrate an empty screen
-                print("[walk] dropping %s: no drawings" % f, flush=True)
-                continue
+            _ensure_marks(sub, f == tf)
+            per_frame[f] = sub
             walk.append({"tf": f, "tf_ar": narrator.tf_ar(f), "is_entry": f == tf,
                          "narration_ar": narrator.frame_line(sub, is_entry=(f == tf)),
                          "analysis": sub})
@@ -427,8 +463,24 @@ def chat(body: ChatIn) -> Any:
     result["strategy"] = (named or {}).get("key")
     result["strategy_ar"] = (named or {}).get("name_ar")
 
+    # the one report the ladder exists to produce
+    report: Optional[Dict[str, Any]] = None
+    if ladder_mode:
+        try:
+            report = ladder.build({f: per_frame[f] for f in ladder.LADDER if f in per_frame},
+                                  entry_tf=tf)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            report = None
+        if report and report.get("ok"):
+            result["report"] = report
+        else:
+            report = None
+
     intent = parsed["intent"]
-    if intent == "signal":
+    if report and intent in ("analyze", "compare"):
+        reply = report["text_ar"]
+    elif intent == "signal":
         reply = narrator.signal_text(result.get("signal") or {}, result)
     elif intent == "compare":
         reply = narrator.mtf_text(result)
@@ -458,7 +510,8 @@ def chat(body: ChatIn) -> Any:
         "module": parsed.get("module"),
         "intent_source": parsed.get("intent_source"),
         "walk": walk,
-        "why_ar": narrator.why_text(walk, result),
+        "report": report,
+        "why_ar": "" if report else narrator.why_text(walk, result),
         "analysis": result,
         "action": {"type": "render", "symbol": target_symbol["symbol"], "tf": tf},
     }

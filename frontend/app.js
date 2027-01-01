@@ -811,6 +811,7 @@ function applyAnalysis(a, opts) {
   renderQuote(a);
   renderMtf(a);
   renderMtfSentence(a);
+  renderReport(a.report || null);
   renderPlan(a);
   renderSource(a.source);
   renderFreshness(a);
@@ -826,6 +827,10 @@ function applyAnalysis(a, opts) {
 
 function renderPlan(a) {
   const card = $("planCard");
+  // the connected report already carries the entry, the invalidation and the
+  // targets: a second card saying «مفيش صفقة» next to it would read as a
+  // contradiction, so the plan card steps aside when the report is on screen
+  if (a.report) { card.hidden = true; return; }
   const p = a.signal || {};
   const d = a.digits;
   const f = (v) => (v == null ? "—" : Number(v).toFixed(d));
@@ -877,6 +882,45 @@ function renderPlan(a) {
     card.innerHTML = `<div class="pc-head"><span>مفيش صفقة</span><span class="pc-badge">امتناع</span></div>
       <div class="pc-why">${p.reason_ar || "التحليل مش بيسمح بصفقة دلوقتي."}</div>`;
   }
+  card.hidden = false;
+}
+
+function renderReport(r) {
+  const card = $("reportCard");
+  if (!card) return;
+  if (!r || !r.ok) { card.hidden = true; return; }
+  const d = r.digits != null ? r.digits : 2;
+  const f = (v) => (v == null ? "—" : Number(v).toFixed(d));
+  const dir = r.direction === "buy" ? "buy" : r.direction === "sell" ? "sell" : "none";
+  const biasRows = (r.bias || []).map((b) => {
+    const cls = b.bias === "bullish" ? "bull" : b.bias === "bearish" ? "bear" : "flat";
+    return `<span class="rc-chip ${cls}">${b.tf_ar} <b>${b.bias_ar}</b></span>`;
+  }).join("");
+  const e = r.entry || {};
+  const zone = e.kind === "zone" && e.from != null && e.to != null && e.from !== e.to
+    ? `${f(e.from)} – ${f(e.to)}` : f(e.trigger != null ? e.trigger : e.from);
+  const tg = (r.targets || []).map((t, i) =>
+    `<div class="rc-kv"><span>هدف ${i + 1}</span><b>${f(t.price)}</b></div>`).join("");
+  const list = (arr, cls) => (arr && arr.length)
+    ? `<ul class="rc-list ${cls || ""}">${arr.map((x) => `<li>${x}</li>`).join("")}</ul>` : "";
+  card.className = "report-card " + dir;
+  card.innerHTML = `
+    <div class="rc-head">
+      <span class="rc-title">التقرير النهائي · ${r.display_ar || ""}</span>
+      <span class="rc-dir ${dir}">${r.direction_ar || "لا اتجاه"}</span>
+    </div>
+    <div class="rc-bias">${biasRows}</div>
+    <div class="rc-setup">${r.setup_ar || ""}</div>
+    <div class="rc-grid">
+      <div class="rc-kv"><span>منطقة الدخول${e.conditional ? " (شرطية)" : ""}</span><b>${zone}</b></div>
+      <div class="rc-kv"><span>الإبطال</span><b>${f((r.invalidation || {}).price)}</b></div>
+      ${tg}
+      ${r.rr ? `<div class="rc-kv"><span>هدف/خطر</span><b>${Number(r.rr).toFixed(2)}R</b></div>` : ""}
+    </div>
+    ${list(r.reasons, "why")}
+    ${list(r.conflicts, "warn")}
+    ${list(r.uncertainty, "soft")}
+  `;
   card.hidden = false;
 }
 
