@@ -184,8 +184,11 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             step = len(items) / float(cap)
             return [items[min(len(items) - 1, int(i * step))] for i in range(cap)]
 
+        # the course rule: only the main structure is drawn, and a break that
+        # did not take the liquidity in front of it is a sweep, not a BOS
+        main_events = [e for e in external["events"] if e.get("idm_taken", True)]
         evs = []
-        for ev in internal["events"][-8:] + external["events"][-5:]:
+        for ev in main_events[-6:]:
             evs.append({
                 "id": f"{ev['type'].lower()}-{ev['structure']}-{tf}-{ev['t']}", "kind": "label",
                 "module": "structure", "subtype": ev["type"].lower(), "direction": ev["direction"],
@@ -203,7 +206,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         # every break that happened inside the candles on screen, not only the
         # newest six: a chart that shows two weeks of waves must label those
         # waves, otherwise the BOS names stop where the history stops
-        shown_events = spread(internal["events"], 14) + spread(external["events"], 6)
+        shown_events = spread(main_events, 8)
         for ev in shown_events:
             # a break is a diagonal from the swing that was broken to the candle
             # that broke it, the way a hand draws it: not a horizontal level
@@ -240,7 +243,9 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         })
     add(zig, "structure")
 
-    ob = zones.detect_order_blocks(basis, internal["events"], tf)
+    # the block that matters is the one that produced a main-structure break,
+    # not every block the internal waves left behind
+    ob = zones.detect_order_blocks(basis, main_events[-4:] if main_events else external["events"][-4:], tf, max_blocks=3)
     add(ob, "orderblocks")
 
     fvg = zones.detect_fvg(basis, tf)
@@ -474,7 +479,11 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
         if module == "orderblocks":
             # he asked twice: three or four blocks, the ones price can actually
             # react from. A block nobody is trading is noise.
-            keep.extend(live[:4])
+            keep.extend(live[:3])
+            # a block that price already left is still the block the last break
+            # came from: with nothing live, the newest one stays on the chart
+            if not live:
+                keep.extend(dead[:1])
             continue
         # the rest of the ICT set stays; it is thinned by placement, not by count
         keep.extend(live[:7])

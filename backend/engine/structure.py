@@ -84,6 +84,28 @@ def analyse_structure(candles: List[Candle], k: int = 2, name: str = "internal")
                 return p
         return None
 
+    def inducement_taken(kind: str, pivot: Dict[str, Any], i: int) -> bool:
+        """The rule from the course: a break only counts once the last pullback
+        in front of it had its liquidity taken. A break without that sweep is
+        liquidity being grabbed, not a change of structure."""
+        want = "high" if kind == "high" else "low"
+        minor = [p for p in pivots if p["kind"] == want and pivot["i"] < p["i"] < i]
+        if not minor:
+            return True  # nothing in front of it to sweep
+        if kind == "high":
+            cand = [p for p in minor if p["price"] < pivot["price"]]
+        else:
+            cand = [p for p in minor if p["price"] > pivot["price"]]
+        if not cand:
+            return True
+        idm = cand[-1]
+        for j in range(idm["i"] + 1, i):
+            if kind == "high" and float(candles[j]["h"]) > idm["price"]:
+                return True
+            if kind == "low" and float(candles[j]["l"]) < idm["price"]:
+                return True
+        return False
+
     hi_cursor = lo_cursor = 0
     pending_high = next_pivot(hi_cursor, "high")
     pending_low = next_pivot(lo_cursor, "low")
@@ -97,6 +119,7 @@ def analyse_structure(candles: List[Candle], k: int = 2, name: str = "internal")
                 "level_t": int(pending_high["t"]),
                 "type": kind, "direction": "bull", "structure": name,
                 "break_price": float(candles[i]["h"]),
+                "idm_taken": inducement_taken("high", pending_high, i),
                 "reason_ar": ("كسر هيكل صاعد: إغلاق فوق قمة سابقة عند %.5f" % pending_high["price"])
                 if kind == "BOS" else ("تغير طابع السوق للصعود: إغلاق فوق قمة سابقة عند %.5f" % pending_high["price"]),
             })
@@ -110,6 +133,7 @@ def analyse_structure(candles: List[Candle], k: int = 2, name: str = "internal")
                 "level_t": int(pending_low["t"]),
                 "type": kind, "direction": "bear", "structure": name,
                 "break_price": float(candles[i]["l"]),
+                "idm_taken": inducement_taken("low", pending_low, i),
                 "reason_ar": ("كسر هيكل هابط: إغلاق تحت قاع سابق عند %.5f" % pending_low["price"])
                 if kind == "BOS" else ("تغير طابع السوق للهبوط: إغلاق تحت قاع سابق عند %.5f" % pending_low["price"]),
             })
