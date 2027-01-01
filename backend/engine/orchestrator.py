@@ -253,24 +253,6 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             })
         add(eqs, "structure")
 
-        # the internal structure: the same breaks on the smaller swings, drawn
-        # small and quiet the way the reference puts them on every wave
-        minors = []
-        for ev in (internal.get("events") or [])[-60:]:
-            if int(ev["t"]) < int(window_start):
-                continue
-            minors.append({
-                "id": "min-%s-%s" % (ev["type"].lower(), ev["t"]),
-                "kind": "label", "module": "structure", "subtype": ev["type"].lower(),
-                "direction": ev["direction"], "minor": True,
-                "name_ar": "كسر داخلي", "name_en": ev["type"], "tf": tf,
-                "t_from": ev["t"], "t_to": None,
-                "price_from": ev["level"], "price_to": ev["level"],
-                "status": "confirmed", "reason_ar": ev["reason_ar"],
-                "color": "#26a69a" if ev["direction"] == "bull" else "#ef5350",
-                "label": ev["type"],
-            })
-        add(minors, "structure")
 
     # the swing-to-swing line a trader draws by hand: high, low, high...
     zig = []
