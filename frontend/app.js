@@ -553,7 +553,16 @@ function drawOverlay() {
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    const tag = shortName(d);
+    const tag = (() => {
+      // his question was «فين المقاومة دي؟»: every mark carries its price on the
+      // chart, not only in the panel
+      const base = shortName(d);
+      if (!base) return "";
+      const lo = Math.min(d.price_from ?? 0, d.price_to ?? d.price_from ?? 0);
+      const hi = Math.max(d.price_from ?? 0, d.price_to ?? d.price_from ?? 0);
+      const edge = d.direction === "bear" ? hi : lo;
+      return base + " " + Number(edge).toFixed(a.digits);
+    })();
     const zy = top + height / 2;
     if (tag && nearPrice(zy) && nearPriceLabels >= 1) return;
     if (height >= 11 && x2 - x1 >= 52 && tag) {
@@ -595,8 +604,9 @@ function drawOverlay() {
         ctx.font = "600 9px Cairo, system-ui, sans-serif";
         ctx.fillStyle = rgba(markupColor(d), 0.85);
         ctx.textAlign = "center";
-        if (!free(mx - 14, my - 8, 28, 12)) return;
-        ctx.fillText(d.label, Math.max(14, Math.min(mx, rightEdge - 14)), my + (above ? -6 : 13));
+        if (!free(mx - 14, my - 8, 40, 12)) return;
+        const breakTag = d.price_to != null ? d.label + " " + Number(d.price_to).toFixed(a.digits) : d.label;
+        ctx.fillText(breakTag, Math.max(14, Math.min(mx, rightEdge - 40)), my + (above ? -6 : 13));
       }
       return;
     }
@@ -624,7 +634,10 @@ function drawOverlay() {
     ctx.setLineDash(dashed ? [4, 3] : []);
     ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
     ctx.setLineDash([]);
-    const tag = d.subtype === "equilibrium" ? "" : (d.label || shortName(d));
+    const base = d.label || shortName(d);
+    const tag = base && d.price_from != null
+      ? base + " " + Number(d.price_from).toFixed(a.digits)
+      : base;
     if (tag) {
       if (nearPrice(y) && nearPriceLabels >= 2) return;
       ctx.font = "600 9.5px Cairo, system-ui, sans-serif";

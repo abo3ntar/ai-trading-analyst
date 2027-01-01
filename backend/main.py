@@ -254,22 +254,26 @@ def _entry_reply(r: Dict[str, Any]) -> str:
 
 
 def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
-    """One frame, one story: the strong block, the break, the liquidity, the EQ.
+    """One frame, one story, at the depth that frame deserves.
 
-    A walkthrough frame carrying nineteen marks is exactly what he objected to.
-    The entry frame keeps the few extra pieces the trade needs.
+    The higher frames carry the whole story of that frame, not a highlight: the
+    swing path with every HH/HL/LH/LL, every break it can fit (up and down), the
+    strong blocks and gaps, the liquidity, the volume profile and the support
+    and resistance with their prices. The entry frame keeps the full engine
+    output, because that is where the trade is.
     """
     if is_entry:
         # the entry frame is where he acts: it carries the whole set, already
         # de-duplicated by finalize, instead of a handful of highlights
         return a
     price = a.get("price") or 0
+    tf = a.get("tf") or ""
     drawings = a.get("drawings") or []
     mid = lambda d: ((d.get("price_from") or 0) + (d.get("price_to") or d.get("price_from") or 0)) / 2
     keep: List[Dict[str, Any]] = []
 
     def pick(subtypes: List[str], newest: bool = False, n: int = 1) -> None:
-        cand = [d for d in drawings if d.get("subtype") in subtypes]
+        cand = [d for d in drawings if d.get("subtype") in subtypes and d not in keep]
         if not cand:
             return
         if newest:
@@ -278,24 +282,24 @@ def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
             cand.sort(key=lambda d: abs(mid(d) - price))
         keep.extend(cand[:n])
 
-    # a breaker or a mitigation block is still "the strong block" on that frame
-    pick(["ob", "breaker", "mitigation", "po"])
-    pick(["bos", "choch"], newest=True)
-    # the break is drawn on the level that was broken; the label alone is not the
-    # break. Keep the two newest break lines even though they share the subtype.
+    # the swing path is structure, not decoration: it is what carries the
+    # HH/HL/LH/LL labels on every leg
+    pick(["zigzag"])
+    # every break the frame can fit, newest first, both directions
     brk = [d for d in drawings if d.get("module") == "structure"
            and d.get("kind") in ("level", "trendline") and d.get("subtype") in ("bos", "choch")]
     brk.sort(key=lambda d: (d.get("t_to") or d.get("t_from") or 0), reverse=True)
-    keep.extend(brk[:2])
+    keep.extend(brk[:6] if tf == "1h" else brk[:4])
+    # a breaker or a mitigation block is still "the strong block" on that frame
+    pick(["ob", "breaker", "mitigation"], n=2 if tf == "1h" else 1)
+    pick(["po"])
+    pick(["fvg", "ifvg"], n=2 if tf == "1h" else 1)
     pick(["bsl", "ssl"])
+    pick(["sweep"], n=2 if tf == "1h" else 1)
+    # support and resistance with their prices are the levels he asked about
+    pick(["support", "resistance"], n=2)
     pick(["equilibrium"])
     pick(["vah", "poc", "val"], n=3)
-    # the connected swing path is structure, not decoration: every frame keeps it
-    pick(["zigzag"])
-    if is_entry:
-        pick(["ote"])
-        pick(["fvg"])
-        pick(["entry", "invalidation"], newest=True, n=2)
     a["drawings"] = keep
     return a
 
@@ -501,9 +505,10 @@ def chat(body: ChatIn) -> Any:
                 sub = result
             else:
                 if TF_RANK.get(f, 0) > TF_RANK.get(tf, 0):
-                    # higher frames answer direction, not entries: structure,
-                    # the strong block, liquidity and the premium/discount read
-                    mods = ["structure", "orderblocks", "liquidity", "ranges", "sessions"]
+                    # higher frames answer direction and location: structure, the
+                    # blocks and gaps, liquidity, premium/discount, sessions, and
+                    # support/resistance with their prices
+                    mods = ["structure", "orderblocks", "fvg", "liquidity", "ranges", "sessions", "sr"]
                 else:
                     # the entry frame always runs the full engine: a walk that
                     # loses its order blocks because a model named one module
