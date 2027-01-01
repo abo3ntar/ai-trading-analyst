@@ -675,7 +675,6 @@ function drawOverlay() {
       const tx = x1 + (xEnd - x1) * p;
       const ty = y1 + (yEnd - y1) * p;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(tx, ty); ctx.stroke();
-      if (p < 0.95) return;
       if (isBreak && d.label) {
         // a break that has scrolled off the left edge leaves a stranded label at
         // the margin: no line visible, no name either
