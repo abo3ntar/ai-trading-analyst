@@ -224,7 +224,17 @@ function revealItems(a) {
     return Math.abs(mid(x) - price) - Math.abs(mid(y) - price);
   });
   const cap = state.voiceOn ? 10 : REVEAL_MAX_STEPS;
-  return items.slice(0, cap);
+  const out = items.slice(0, cap);
+  // the reveal decides what ever becomes visible, so a zone that is not in it
+  // is a zone the chart never shows: the nearest block always takes a slot
+  if (!out.some((d) => d.kind === "zone")) {
+    const zone = items.find((d) => d.kind === "zone");
+    if (zone) {
+      if (out.length >= cap && out.length > 1) out[out.length - 1] = zone;
+      else out.push(zone);
+    }
+  }
+  return out;
 }
 
 /* clean mode: the chart is the whole product while the analyst works */
