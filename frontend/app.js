@@ -292,7 +292,10 @@ async function boot() {
     state.instruments = [{ symbol: "XAUUSD", name_ar: "الذهب", name_en: "Gold", kind: "metal" }];
   }
   renderSymbolMenu("");
-  addMessage("bot", "أهلاً. أنا محلل الشارت بتاعك. الشارت شغال على بيانات سوق حقيقية، ولو المصدر وقع هقولك.\nاسألني: «حلل الذهب»، «قارن الفريمات»، «اعرض الفجوات»، «امسح الرسومات».");
+  addMessage("bot", "أهلاً. أنا محلل الشارت بتاعك. الشارت شغال على بيانات سوق حقيقية، ولو المصدر وقع هقولك.\nاسألني: «حلل الذهب»، «قارن الفريمات»، «اعرض الفجوات»، «امسح الرسومات».\n"
+    + (window.SpeechRecognition || window.webkitSpeechRecognition
+        ? "دوس على المايك واتكلم عادي: أول ما تخلص كلامك هحلل وأرسم وأرد عليك بالصوت، وبعدها هرجع أسمعك لوحدي."
+        : "المتصفح ده مش بيدعم الكلام، فاكتب طلبك عادي وكل حاجة تانية شغالة."));
   loadAnalysis();
 }
 
@@ -1261,7 +1264,12 @@ function bindEvents() {
     $("assistantSub").textContent = state.voiceOn ? "الصوت شغال" : "الصوت مقفول";
     if (!state.voiceOn && window.speechSynthesis) window.speechSynthesis.cancel();
   };
-  $("micBtn").onclick = startListening;
+  $("micBtn").onclick = () => {
+    // one tap opens the conversation: after this he talks and the analysis runs
+    // on its own, and it listens again after it answers
+    state.convo = true;
+    startListening();
+  };
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { closeSymbolMenu(); $("assistant").classList.remove("open"); }

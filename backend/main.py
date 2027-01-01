@@ -540,6 +540,11 @@ def chat(body: ChatIn) -> Any:
             report = None
 
     intent = parsed["intent"]
+    # «وريني الدخول» is a question about the read that is already on the chart:
+    # walking the three frames again would make him sit through a rerun to hear
+    # numbers he asked for in one line
+    if intent == "show_entry" and walk:
+        walk = [step for step in walk if step.get("is_entry")] or walk
     if report and intent in ("analyze", "compare"):
         reply = report["text_ar"]
     elif report and intent == "continue":
