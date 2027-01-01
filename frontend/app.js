@@ -173,11 +173,26 @@ function logDrawLine(text, isStart) {
   log.scrollTop = log.scrollHeight;
 }
 
+// the value area of a volume profile is not on his chart, and the zones that
+// stay are the three price is closest to: the ones it would react from
+const VP_SUBTYPES = new Set(["vah", "poc", "val"]);
+function zoneMid(d) {
+  return d.price_from != null && d.price_to != null ? (d.price_from + d.price_to) / 2 : (d.price_from || 0);
+}
+function importantZoneIds(items, price) {
+  return new Set(items
+    .filter((d) => d.kind === "zone" && !VP_SUBTYPES.has(d.subtype))
+    .sort((x, y) => Math.abs(zoneMid(x) - price) - Math.abs(zoneMid(y) - price))
+    .slice(0, 3).map((d) => d.id));
+}
+
 function revealItems(a) {
-  const items = a.drawings.filter((d) =>
-    ["zone", "level", "label"].includes(d.kind) && !d.minor &&
-    !state.hiddenModules.has(d.module) && !state.hiddenDrawings.has(d.id));
   const price = a.price;
+  const keepZones = importantZoneIds(a.drawings, price);
+  const items = a.drawings.filter((d) =>
+    ["zone", "level", "label"].includes(d.kind) && !d.minor && !VP_SUBTYPES.has(d.subtype) &&
+    (d.kind !== "zone" || keepZones.has(d.id)) &&
+    !state.hiddenModules.has(d.module) && !state.hiddenDrawings.has(d.id));
   const mid = (d) => (d.price_from != null && d.price_to != null ? (d.price_from + d.price_to) / 2 : d.price_from);
   items.sort((x, y) => {
     const px = REVEAL_ORDER[x.module] || 9;
@@ -335,10 +350,8 @@ function initChart() {
     priceLineVisible: true, priceLineColor: "rgba(239,230,214,.35)", lastValueVisible: true,
   });
 
-  volumeSeries = chart.addHistogramSeries({
-    priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false,
-  });
-  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false });
+  // his reference carries no volume on it: candles and structure only
+  volumeSeries = null;
 
   overlay = $("overlay");
   ctx = overlay.getContext("2d");
@@ -467,8 +480,9 @@ function drawOverlay() {
   const live = visible.filter((d) => !DEAD.includes(d.status));
   const dead = visible.filter((d) => DEAD.includes(d.status)).slice(0, 7);
   // his reference is candles, one block and a few levels: no swing line
-  const shown = live.concat(dead).filter((d) => d.kind !== "zigzag");
-  const zones = shown.filter((d) => d.kind === "zone").sort((x, y) => moduleRank(x) - moduleRank(y));
+  const shown = live.concat(dead).filter((d) => d.kind !== "zigzag" && !VP_SUBTYPES.has(d.subtype));
+  const keepZones = importantZoneIds(shown, a.price);
+  const zones = shown.filter((d) => d.kind === "zone" && keepZones.has(d.id)).sort((x, y) => moduleRank(x) - moduleRank(y));
   const allLines = shown.filter((d) => d.kind === "level" || d.kind === "trendline");
   // four to six horizontal levels near price plus the trade's own lines
   const planLines = allLines.filter((d) => d.module === "plan");
@@ -476,8 +490,8 @@ function drawOverlay() {
   const near = (d) => Math.abs((d.price_from || 0) - a.price);
   // the breaks come first: they are the thing he reads the chart for, and a cap
   // that fills up with levels was dropping every BOS label
-  const refBreaks = allLines.filter((d) => d.module !== "plan" && isBreak(d)).sort((x, y) => near(x) - near(y)).slice(0, 4);
-  const refLevels = allLines.filter((d) => d.module !== "plan" && !isBreak(d)).sort((x, y) => near(x) - near(y)).slice(0, 4);
+  const refBreaks = allLines.filter((d) => d.module !== "plan" && isBreak(d)).sort((x, y) => near(x) - near(y)).slice(0, 3);
+  const refLevels = allLines.filter((d) => d.module !== "plan" && !isBreak(d)).sort((x, y) => near(x) - near(y)).slice(0, 2);
   const refLines = refBreaks.concat(refLevels);
   const lines = planLines.concat(refLines).sort((x, y) => moduleRank(x) - moduleRank(y));
   const labels = shown.filter((d) => d.kind === "label" && d.subtype !== "sweep" && !d.minor).slice(-3)
@@ -900,7 +914,7 @@ function applyAnalysis(a, opts) {
   state.lastAnalysisAt = Date.now();
   const candles = a.candles.map((c) => ({ time: c.t, open: c.o, high: c.h, low: c.l, close: c.c }));
   candleSeries.setData(candles);
-  const hasVolume = a.candles.some((c) => (c.v || 0) > 0);
+  const hasVolume = !!volumeSeries && a.candles.some((c) => (c.v || 0) > 0);
   if (hasVolume) {
     volumeSeries.setData(a.candles.map((c) => ({
       time: c.t, value: c.v,
