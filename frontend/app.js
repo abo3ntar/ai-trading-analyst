@@ -700,8 +700,8 @@ function drawOverlay() {
     ctx.font = "500 8px Cairo, system-ui, sans-serif";
     ctx.textAlign = "center";
     minorLabels.forEach((d) => {
-      const rs = revealStateOf(d);
-      if (!rs.vis || rs.p < 0.6) return;
+      // the wave names are context, not a step of the reveal: they are already
+      // on the chart while the pen is still drawing the confirmed marks
       const x = xOf(d.t_from), y = yOf(d.price_from);
       if (x == null || y == null || x < 12 || x > rightEdge - 12) return;
       const text = d.label || "";
