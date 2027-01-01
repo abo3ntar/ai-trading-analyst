@@ -920,7 +920,7 @@ function applyAnalysis(a, opts) {
       time: c.t, value: c.v,
       color: c.c >= c.o ? rgba(theme.up, 0.35) : rgba(theme.down, 0.35),
     })));
-  } else {
+  } else if (volumeSeries) {
     volumeSeries.setData([]);
   }
   candleSeries.setMarkers([]);
