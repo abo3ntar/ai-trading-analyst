@@ -425,7 +425,13 @@ def modules_check(symbol: str = Query("XAUUSD"), tf: str = Query("15m")) -> Any:
 def chat(body: ChatIn) -> Any:
     inst = symbols.get(body.symbol)
     parsed = commands.parse(body.message, inst["symbol"], body.tf)
+    # a sentence he says on purpose («وريني الدخول»، «كمّل»، «افحص الوحدات») is not
+    # up for a model to reinterpret: the model may steer the layer order, never
+    # turn a direct request into a different one
+    rules_intent = parsed["intent"]
     parsed = _apply_model_intent(parsed, body)
+    if rules_intent in ("show_entry", "continue", "modules", "clear", "empty"):
+        parsed["intent"] = rules_intent
     target_symbol = symbols.get(parsed["symbol"])
     tf = parsed["tf"]
 
