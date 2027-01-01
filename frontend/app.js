@@ -179,16 +179,35 @@ const VP_SUBTYPES = new Set(["vah", "poc", "val"]);
 function zoneMid(d) {
   return d.price_from != null && d.price_to != null ? (d.price_from + d.price_to) / 2 : (d.price_from || 0);
 }
-function importantZoneIds(items, price) {
+// what is on the screen comes first: a zone the price never reaches inside the
+// visible window is a name with no picture, however close it is on paper
+function visibleEnvelope(candles) {
+  const tail = (candles || []).slice(-80);
+  if (!tail.length) return null;
+  let lo = Infinity, hi = -Infinity;
+  tail.forEach((c) => { if (c.l < lo) lo = c.l; if (c.h > hi) hi = c.h; });
+  return { lo, hi };
+}
+function importantZoneIds(items, price, env) {
+  const onScreen = (d) => {
+    if (!env) return true;
+    const lo = d.price_from != null ? Math.min(d.price_from, d.price_to ?? d.price_from) : null;
+    const hi = d.price_from != null ? Math.max(d.price_from, d.price_to ?? d.price_from) : null;
+    return lo != null && hi >= env.lo && lo <= env.hi;
+  };
   return new Set(items
     .filter((d) => d.kind === "zone" && !VP_SUBTYPES.has(d.subtype))
-    .sort((x, y) => Math.abs(zoneMid(x) - price) - Math.abs(zoneMid(y) - price))
+    .sort((x, y) => {
+      const ox = onScreen(x) ? 0 : 1, oy = onScreen(y) ? 0 : 1;
+      if (ox !== oy) return ox - oy;
+      return Math.abs(zoneMid(x) - price) - Math.abs(zoneMid(y) - price);
+    })
     .slice(0, 3).map((d) => d.id));
 }
 
 function revealItems(a) {
   const price = a.price;
-  const keepZones = importantZoneIds(a.drawings, price);
+  const keepZones = importantZoneIds(a.drawings, price, visibleEnvelope(a.candles));
   const items = a.drawings.filter((d) =>
     ["zone", "level", "label"].includes(d.kind) && !d.minor && !VP_SUBTYPES.has(d.subtype) &&
     (d.kind !== "zone" || keepZones.has(d.id)) &&
@@ -481,7 +500,7 @@ function drawOverlay() {
   const dead = visible.filter((d) => DEAD.includes(d.status)).slice(0, 7);
   // his reference is candles, one block and a few levels: no swing line
   const shown = live.concat(dead).filter((d) => d.kind !== "zigzag" && !VP_SUBTYPES.has(d.subtype));
-  const keepZones = importantZoneIds(shown, a.price);
+  const keepZones = importantZoneIds(shown, a.price, visibleEnvelope(a.candles));
   const zones = shown.filter((d) => d.kind === "zone" && keepZones.has(d.id)).sort((x, y) => moduleRank(x) - moduleRank(y));
   const allLines = shown.filter((d) => d.kind === "level" || d.kind === "trendline");
   // four to six horizontal levels near price plus the trade's own lines
