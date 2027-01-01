@@ -667,6 +667,20 @@ function drawOverlay() {
       // the swing a break is named after can sit before the candles on screen:
       // the level still runs in from the left edge instead of vanishing
       if (x1 == null && isBrk0 && x2 != null) x1 = 0;
+      // a break whose candles have scrolled out of the window is still a fact
+      // about this chart: it runs in as a full-width level rather than vanish
+      if (isBrk0 && (x1 == null || x2 == null) && y1 != null) {
+        ctx.strokeStyle = rgba(markupColor(d), 0.45);
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(0, y1); ctx.lineTo(rightEdge, y1); ctx.stroke();
+        if (d.label && d.price_from != null) {
+          ctx.font = "600 9px Cairo, system-ui, sans-serif";
+          ctx.fillStyle = rgba(markupColor(d), 0.8);
+          ctx.textAlign = "right";
+          ctx.fillText(d.label + " " + Number(d.price_from).toFixed(a.digits), rightEdge - 6, y1 - 4);
+        }
+        return;
+      }
       if ([x1, y1, x2, y2].some((v) => v == null) || x2 === x1) return;
       // a break is one short diagonal from the swing to the candle that broke it;
       // only a trend line carries on to the right edge
