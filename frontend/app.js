@@ -106,7 +106,9 @@ function buildThemePanel() {
    line naming it. Nothing here changes what the engine decided; it only
    controls how much of it is on screen at a given moment. */
 let reveal = null;
-const REVEAL_STEP_MS = 350;
+// his reference draws fast: the marks land in the first seconds and the chart
+// that stays on screen is the finished one
+const REVEAL_STEP_MS = 140;
 const REVEAL_MAX_STEPS = 22;
 const REVEAL_ORDER = { orderblocks: 1, fvg: 2, structure: 3, liquidity: 4, ranges: 5, sessions: 6, sr: 7, plan: 8 };
 let tip = null;
@@ -116,7 +118,9 @@ let toastTimer = null;
 function revealStateOf(d) {
   if (!reveal) return { vis: true, p: 1 };
   const idx = reveal.indexById.get(d.id);
-  if (idx == null) return { vis: false, p: 0 };
+  // a mark outside the step list is not part of the hand's path, but it is
+  // still part of the chart: hiding it left frames with lines and no block
+  if (idx == null) return { vis: true, p: 1 };
   if (idx < reveal.i) return { vis: true, p: 1 };
   if (idx > reveal.i) return { vis: false, p: 0 };
   return { vis: true, p: reveal.p };
