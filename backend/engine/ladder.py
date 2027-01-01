@@ -110,6 +110,10 @@ def _zone_candidates(a: Dict[str, Any], want: str) -> List[Dict[str, Any]]:
             continue
         if dr.get("status") not in ("active", "partial", "mitigated"):
             continue
+        # a weekly or daily zone merged onto the entry frame is context, not an
+        # entry: a 15m trade cannot be entered off a level that far away
+        if dr.get("from_frame") in ("1d", "1wk"):
+            continue
         out.append(dr)
     out.sort(key=lambda dr: _dist(float(a.get("price") or 0), dr))
     return out
@@ -175,7 +179,37 @@ def _liquidity_targets(a: Dict[str, Any], want: str, trigger: Optional[float], p
             for x in found[:limit]]
 
 
-def build(frames: Dict[str, Dict[str, Any]], entry_tf: str = "15m") -> Dict[str, Any]:
+def _market_note(entry: Dict[str, Any]) -> Optional[str]:
+    """Is the market open right now? A weekend plan is last week's plan.
+
+    Gold and forex stop on Friday evening and restart on Sunday night (UTC).
+    Saying nothing about that makes a Friday read look like it is live on
+    Sunday morning, which is the kind of stale claim that costs money.
+    """
+    from datetime import datetime, timezone
+
+    raw = ((entry.get("basis") or {}).get("server_time")) or ""
+    try:
+        now = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        now = datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    wd = now.weekday()  # Monday 0 .. Sunday 6
+    hour = now.hour + now.minute / 60.0
+    if wd == 4 and hour >= 20.0:
+        return ("السوق بيقفل النهاردة بعد ساعات (الجمعة)، فالقراءة دي عن آخر حركة قبل الإغلاق "
+                "ولازم تتجدد أول ما يفتح يوم الأحد.")
+    if wd == 5 or (wd == 6 and hour < 22.0):
+        return ("السوق مقفول دلوقتي (نهاية الأسبوع)، فالتحليل ده مبني على آخر إغلاق يوم الجمعة "
+                "والخطة بتتحدث بعد الافتتاح يوم الأحد. أي سعر بتشوفه هنا مش بيتحرك.")
+    if wd == 6 and hour >= 22.0:
+        return "السوق بيفتح بعد ساعات قليلة، والقراءة دي مبنية على آخر إغلاق قبل الافتتاح."
+    return None
+
+
+def build(frames: Dict[str, Dict[str, Any]], entry_tf: str = "15m",
+          week_context: bool = False) -> Dict[str, Any]:
     """One report out of the per-frame analyses of the ladder."""
     have = {tf: a for tf, a in (frames or {}).items() if a}
     entry = have.get(entry_tf) or next(iter(have.values()), None)
@@ -316,6 +350,13 @@ def build(frames: Dict[str, Dict[str, Any]], entry_tf: str = "15m") -> Dict[str,
         conflicts.append("الهدف الأول قريب (%sR): العائد مقابل الخطر ضعيف، والأفضل تستنى هدف أبعد "
                          "أو دخول أحسن قبل ما تتنفذ." % rr)
     uncertainty = _uncertainty(entry, frames)
+    market = _market_note(entry)
+    if week_context:
+        uncertainty.insert(0, "الطلب عن بداية الأسبوع الجديد: السوق بيقفل مساء الجمعة ويفتح مساء الأحد، "
+                              "فالخطة دي عن آخر شغل قبل الإغلاق، وأول ما يفتح الأسبوع لازم تتجدد "
+                              "لأن السعر بيفتح على فجوة في الغالب.")
+    if market:
+        uncertainty.insert(0, market)
 
     report = {
         "ok": True,
@@ -347,6 +388,7 @@ def build(frames: Dict[str, Dict[str, Any]], entry_tf: str = "15m") -> Dict[str,
         "reasons": reasons,
         "conflicts": conflicts,
         "uncertainty": uncertainty,
+        "market_ar": market,
         "range": {"premium_discount": pd,
                   "low": _n((rng or {}).get("low"), d),
                   "high": _n((rng or {}).get("high"), d),
@@ -483,6 +525,8 @@ def _text(r: Dict[str, Any]) -> str:
     lines: List[str] = []
     head = "التقرير النهائي على %s: الاتجاه %s." % (r.get("display_ar") or "", r["direction_ar"])
     lines.append(head)
+    if r.get("market_ar"):
+        lines.append(r["market_ar"])
     for b in r.get("bias") or []:
         lines.append("• %s: %s. %s" % (b["tf_ar"], b["bias_ar"], b.get("note_ar") or ""))
     lines.append("الإعداد: " + r["setup_ar"])

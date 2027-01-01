@@ -207,6 +207,14 @@ def _ensure_marks(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     return a
 
 
+def _week_words(message: str) -> bool:
+    """He asked about the new week: the answer has to carry the weekend gap."""
+    text = (message or "")
+    keys = ("الأسبوع الجديد", "الاسبوع الجديد", "بداية الأسبوع", "بدايه الاسبوع",
+            "قبل بداية الأسبوع", "بداية الاسبوع", "الأسبوع القادم", "الاسبوع القادم")
+    return any(k in text for k in keys)
+
+
 def _entry_reply(r: Dict[str, Any]) -> str:
     """«وريني الدخول»: the trade lines only, no essay."""
     d = int(r.get("digits") or 2)
@@ -522,7 +530,7 @@ def chat(body: ChatIn) -> Any:
     if ladder_mode:
         try:
             report = ladder.build({f: per_frame[f] for f in ladder.LADDER if f in per_frame},
-                                  entry_tf=tf)
+                                  entry_tf=tf, week_context=_week_words(body.message))
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             report = None
