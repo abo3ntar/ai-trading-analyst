@@ -607,9 +607,10 @@ function drawOverlay() {
         ctx.font = "600 9px Cairo, system-ui, sans-serif";
         ctx.fillStyle = rgba(markupColor(d), 0.85);
         ctx.textAlign = "center";
-        if (!free(mx - 14, my - 8, 40, 12)) return;
+        // the break labels are the one thing his reference puts on every wave:
+        // they are placed even when they sit close to a swing letter
         const breakTag = d.price_to != null ? d.label + " " + Number(d.price_to).toFixed(a.digits) : d.label;
-        ctx.fillText(breakTag, Math.max(14, Math.min(mx, rightEdge - 40)), my + (above ? -6 : 13));
+        ctx.fillText(breakTag, Math.max(30, Math.min(mx, rightEdge - 40)), my + (above ? -6 : 13));
       }
       return;
     }
