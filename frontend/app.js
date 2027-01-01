@@ -872,9 +872,24 @@ async function loadAnalysis(opts = {}) {
 /* the reference reads because it shows a handful of big candles, not the whole
    history squeezed onto a phone. 50 bars is the window; "ملء" still shows all. */
 const VISIBLE_BARS = 50;
+// a break is the thing he reads first, so the window stretches back far enough
+// to keep the newest ones on screen. It never squeezes the chart into a comb:
+// 120 bars is the widest the window is allowed to go.
+const MAX_WINDOW_BARS = 120;
 function fitWindow(n) {
   try {
-    const from = Math.max(0, n - VISIBLE_BARS);
+    let from = Math.max(0, n - VISIBLE_BARS);
+    const a = state.analysis;
+    const candles = (a && a.candles) || [];
+    const items = (a && a.drawings) || [];
+    const breaks = items
+      .filter((d) => (d.kind === "trendline" || d.kind === "label") && (d.subtype === "bos" || d.subtype === "choch") && d.t_from)
+      .slice(-2);
+    breaks.forEach((d) => {
+      const i = candles.findIndex((c) => c.t === d.t_from);
+      if (i >= 0) from = Math.min(from, Math.max(0, i - 6));
+    });
+    from = Math.max(from, n - MAX_WINDOW_BARS);
     chart.timeScale().setVisibleLogicalRange({ from: from - 0.5, to: n + 1.5 });
   } catch (e) { chart.timeScale().fitContent(); }
 }
