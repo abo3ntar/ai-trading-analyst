@@ -709,7 +709,13 @@ function drawOverlay() {
         // the break labels are the one thing his reference puts on every wave:
         // they are placed even when they sit close to a swing letter
         const breakTag = d.price_to != null ? d.label + " " + Number(d.price_to).toFixed(a.digits) : d.label;
-        ctx.fillText(breakTag, Math.max(30, Math.min(mx, rightEdge - 40)), my + (above ? -6 : 13));
+        // breaks at neighbouring prices would stack their names on one line:
+        // the second one steps down until it has room of its own
+        const tw = ctx.measureText(breakTag).width;
+        const lx = Math.max(30, Math.min(mx, rightEdge - 40));
+        let ly = my + (above ? -6 : 13);
+        for (let k = 0; k < 8 && !free(lx - tw / 2, ly - 8, tw, 11); k += 1) ly += 11;
+        ctx.fillText(breakTag, lx, ly);
       }
       return;
     }
