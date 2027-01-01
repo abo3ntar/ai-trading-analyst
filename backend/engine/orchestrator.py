@@ -184,23 +184,6 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             step = len(items) / float(cap)
             return [items[min(len(items) - 1, int(i * step))] for i in range(cap)]
 
-        # the waves inside the swings: every small pivot that gets taken out.
-        # They are drawn as a quiet grey name, no price, no line: the confirmed
-        # break is the one that carries the colour and the number.
-        micro = structure.analyse_structure(basis, k=1, name="micro")
-        waves = []
-        for ev in spread(micro["events"], 30):
-            waves.append({
-                "id": "wave-%s-%s" % (ev["type"].lower(), ev["t"]), "kind": "label",
-                "module": "structure", "subtype": ev["type"].lower(), "direction": ev["direction"],
-                "name_ar": "كسر موجة" if ev["type"] == "BOS" else "تغير طابع موجة",
-                "name_en": ev["type"], "tf": tf, "t_from": ev["t"], "t_to": None,
-                "price_from": ev["level"], "price_to": ev["level"],
-                "status": "confirmed", "reason_ar": ev["reason_ar"],
-                "color": "#8b96a9", "label": ev["type"], "minor": True,
-            })
-        add(waves, "structure")
-
         evs = []
         for ev in internal["events"][-8:] + external["events"][-5:]:
             evs.append({

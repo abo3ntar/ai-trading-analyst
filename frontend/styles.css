@@ -598,3 +598,6 @@ body.theme-light .talk-btn { background: rgba(255,255,255,.9); border-color: rgb
 #chart > a, #chart a[href*="tradingview"], .tv-lightweight-charts a[href*="tradingview"] {
   display: none !important;
 }
+
+/* his reference has no chips bar under the chart: the read lives in the report */
+.mtf-bar, .mtf-sentence { display: none !important; }

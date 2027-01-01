@@ -195,7 +195,7 @@ function enterClean() {
   const h = $("cleanHandle");
   if (h) h.hidden = false;
   const t = $("talkBtn");
-  if (t) t.hidden = false;
+  if (t) t.hidden = true;
   setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 60);
   setTimeout(() => { if (window.__resizeChart) window.__resizeChart(); }, 320);
 }
@@ -464,273 +464,23 @@ function drawOverlay() {
   // so a fresh symbol is never an empty screen
   const live = visible.filter((d) => !DEAD.includes(d.status));
   const dead = visible.filter((d) => DEAD.includes(d.status)).slice(0, 7);
-  const shown = live.concat(dead);
+  // the swing-to-swing line is gone on purpose: his reference is candles, one
+  // block and a few levels, and he wants the chart to look empty
+  const shown = live.concat(dead).filter((d) => d.kind !== "zigzag");
   const zones = shown.filter((d) => d.kind === "zone").sort((x, y) => moduleRank(x) - moduleRank(y));
-  const lines = shown.filter((d) => d.kind === "level" || d.kind === "trendline")
-    .sort((x, y) => moduleRank(x) - moduleRank(y));
+  const allLines = shown.filter((d) => d.kind === "level" || d.kind === "trendline");
+  // four to six horizontal levels near price plus the trade's own lines: a wall
+  // of lines is exactly what he asked me to stop drawing
+  const planLines = allLines.filter((d) => d.module === "plan");
+  const refLines = allLines.filter((d) => d.module !== "plan")
+    .sort((x, y) => Math.abs((x.price_from || 0) - a.price) - Math.abs((y.price_from || 0) - a.price))
+    .slice(0, 6);
+  const lines = planLines.concat(refLines).sort((x, y) => moduleRank(x) - moduleRank(y));
   const labels = shown.filter((d) => d.kind === "label" && d.subtype !== "sweep" && !d.minor).slice(-3)
     .concat(shown.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
   // the waves inside the swings come last: a quiet grey name that yields to
   // every confirmed break and every price on the chart
-  const minorLabels = shown.filter((d) => d.kind === "label" && d.minor);
 
-  shown.filter((d) => d.kind === "zigzag").forEach((d) => {
-    const rs = revealStateOf(d);
-    if (!rs.vis) return;
-    const pts = d.points || [];
-    if (pts.length < 2) return;
-    const coords = pts.map((p) => ({ x: xOf(p.t), y: yOf(p.price), label: p.label }))
-      .filter((p) => p.x != null && p.y != null);
-    if (coords.length < 2) return;
-    const stroke = markupColor(d);
-    // one connected path through every swing, the way a hand draws structure:
-    // a dot on each pivot, a line from each pivot to the next
-    ctx.strokeStyle = rgba(stroke, 0.75);
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    coords.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-    ctx.stroke();
-    ctx.fillStyle = rgba(stroke, 0.9);
-    coords.forEach((p) => {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 1.9, 0, Math.PI * 2);
-      ctx.fill();
-    });
-    // the last leg carries on to the right edge, the way the reference's
-    // diagonals run across the chart instead of stopping at the last swing
-    const last = coords[coords.length - 1];
-    const prev = coords[coords.length - 2];
-    if (last.x < rightEdge - 6 && last.x !== prev.x) {
-      const slope = (last.y - prev.y) / (last.x - prev.x);
-      ctx.setLineDash([2, 4]);
-      ctx.strokeStyle = rgba(stroke, 0.22);
-      ctx.beginPath();
-      ctx.moveTo(last.x, last.y);
-      ctx.lineTo(rightEdge, last.y + slope * (rightEdge - last.x));
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    // labels only when there is room: zoomed out they collapse to nothing
-    const roomy = coords.length > 1 && (coords[coords.length - 1].x - coords[0].x) / coords.length > 16;
-    if (!roomy) return;
-    ctx.font = "600 9px Cairo, system-ui, sans-serif";
-    ctx.fillStyle = rgba(stroke, 0.85);
-    ctx.textAlign = "center";
-    coords.forEach((p, i) => {
-      const lbl = p.label || "";
-      if (!lbl || lbl.length > 2) return;
-      // a swing outside the window leaves a half letter at the edge: skip it
-      if (p.x < 10 || p.x > rightEdge - 10) return;
-      const up = i % 2 === 0;
-      ctx.fillText(lbl, Math.max(8, Math.min(p.x, rightEdge - 8)), p.y + (up ? -6 : 11));
-    });
-  });
-
-  zones.forEach((d) => {
-    const rs = revealStateOf(d);
-    if (!rs.vis) return;
-    const y1 = yOf(d.price_to);
-    const y2 = yOf(d.price_from);
-    if (y1 == null || y2 == null) return;
-    let x1 = xOf(d.t_from);
-    if (x1 == null) x1 = 0;
-    let x2 = zoneEnd(d, x1);
-    if (x2 <= x1) x2 = Math.min(liveEnd, x1 + 24);
-    if (x1 > rightEdge) return;
-    x1 = Math.max(0, x1);
-    if (rs.p < 1) {
-      x2 = x1 + Math.max(5, (x2 - x1) * rs.p);
-      tip = { x: x2, y: Math.min(y1, y2), c: d.color };
-    }
-    const top = Math.min(y1, y2);
-    const height = Math.max(2, Math.abs(y2 - y1));
-    const isDead = DEAD.includes(d.status);
-    const faded = isDead || d.status === "mitigated" || d.status === "partial";
-    const soft = d.module === "sessions" ? 0.5 : 1;
-    const stroke = markupColor(d);
-    // the trade zone is the one block that gets a little colour, the way his
-    // reference highlights the zone that matters: a soft amber wash, still thin
-    const isEntryZone = d.module === "plan" && (d.subtype === "entry" || d.subtype === "ote");
-    ctx.fillStyle = isEntryZone ? rgba("#c6ab7d", 0.12) : rgba(stroke, (faded ? 0.02 : 0.04) * soft);
-    ctx.strokeStyle = isEntryZone ? rgba("#c6ab7d", 0.6) : rgba(stroke, (faded ? 0.16 : 0.38) * soft);
-    ctx.lineWidth = 1;
-    ctx.setLineDash(["active", "confirmed"].includes(d.status) ? [] : [4, 3]);
-    roundRect(ctx, x1, top, Math.max(3, x2 - x1), height, 3);
-    ctx.fill();
-    ctx.stroke();
-    ctx.setLineDash([]);
-    const tag = (() => {
-      // his question was «فين المقاومة دي؟»: every mark carries its price on the
-      // chart, not only in the panel
-      const base = shortName(d);
-      if (!base) return "";
-      const lo = Math.min(d.price_from ?? 0, d.price_to ?? d.price_from ?? 0);
-      const hi = Math.max(d.price_from ?? 0, d.price_to ?? d.price_from ?? 0);
-      const edge = d.direction === "bear" ? hi : lo;
-      return base + " " + Number(edge).toFixed(a.digits);
-    })();
-    const zy = top + height / 2;
-    if (tag && nearPrice(zy) && nearPriceLabels >= 1) return;
-    if (height >= 11 && x2 - x1 >= 52 && tag) {
-      ctx.font = "600 9px Cairo, system-ui, sans-serif";
-      const tw = ctx.measureText(tag).width + 6;
-      const ty = top + 1;
-      if (free(x1 + 2, ty, tw, 12)) {
-        if (nearPrice(zy)) nearPriceLabels += 1;
-        ctx.fillStyle = rgba(stroke, 0.8);
-        ctx.textAlign = "left";
-        ctx.fillText(tag, x1 + 5, ty + 9);
-        hitTags.push({ x: x1 + 2, y: ty, w: tw, h: 12, price: d.price_from, to: d.price_to, digits: a.digits });
-      }
-    }
-  });
-
-  lines.forEach((d) => {
-    const rs = revealStateOf(d);
-    if (!rs.vis) return;
-    if (d.kind === "trendline") {
-      const x1 = xOf(d.p1.t), y1 = yOf(d.p1.price);
-      const x2 = xOf(d.p2.t), y2 = yOf(d.p2.price);
-      if ([x1, y1, x2, y2].some((v) => v == null) || x2 === x1) return;
-      // a break is one short diagonal from the swing to the candle that broke it;
-      // only a trend line carries on to the right edge
-      const isBreak = d.subtype === "bos" || d.subtype === "choch";
-      const slope = (y2 - y1) / (x2 - x1);
-      const yEnd = isBreak ? y2 : y2 + slope * (rightEdge - x2);
-      ctx.strokeStyle = rgba(markupColor(d), isBreak ? 0.75 : 0.5);
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(isBreak ? x2 : rightEdge, yEnd); ctx.stroke();
-      if (isBreak && d.label) {
-        // a break that has scrolled off the left edge leaves a stranded label at
-        // the margin: no line visible, no name either
-        if (x1 < 60 || x2 < 60 || x1 > rightEdge - 6) return;
-        // the name sits above the line, clear of the candles
-        const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-        const above = y2 <= y1;
-        ctx.font = "600 9px Cairo, system-ui, sans-serif";
-        ctx.fillStyle = rgba(markupColor(d), 0.85);
-        ctx.textAlign = "center";
-        // the break labels are the one thing his reference puts on every wave:
-        // they are placed even when they sit close to a swing letter
-        const breakTag = d.price_to != null ? d.label + " " + Number(d.price_to).toFixed(a.digits) : d.label;
-        ctx.fillText(breakTag, Math.max(30, Math.min(mx, rightEdge - 40)), my + (above ? -6 : 13));
-      }
-      return;
-    }
-    const y = yOf(d.price_from);
-    if (y == null || y < 0 || y > h) return;
-    // reference levels (PDH/PDL, BSL/SSL, EQ) run the full width the way his do;
-    // a break keeps its own span, it is a story about two candles
-    const fullWidth = ["pdh", "pdl", "bsl", "ssl", "equilibrium", "vah", "poc", "val"].includes(d.subtype);
-    let x1 = fullWidth ? 0 : xOf(d.t_from);
-    if (x1 == null) x1 = 0;
-    x1 = Math.max(0, Math.min(x1, rightEdge - 4));
-    // a line with an explicit end stops there (a BOS/CHoCH covers the swing it
-    // broke and the candle that broke it); only reference levels run to the edge
-    let x2 = (d.t_to && !fullWidth) ? xOf(d.t_to) : rightEdge;
-    if (x2 == null) x2 = rightEdge;
-    x2 = Math.max(x1 + 8, Math.min(x2, rightEdge));
-    if (rs.p < 1) {
-      x2 = x1 + Math.max(5, (x2 - x1) * rs.p);
-      tip = { x: x2, y, c: d.color };
-    }
-    const stroke = markupColor(d);
-    // the trade block: the entry line and the invalidation bound the risk, and
-    // that band is the one shape on the chart that gets a wash of colour, the
-    // way his reference highlights the zone that matters
-    if (d.module === "plan" && d.subtype === "entry") {
-      const inv = shown.find((x) => x.module === "plan" && x.subtype === "invalidation");
-      const yi = inv ? yOf(inv.price_from) : null;
-      if (yi != null) {
-        ctx.fillStyle = rgba("#c6ab7d", 0.09);
-        ctx.fillRect(x1, Math.min(y, yi), Math.max(0, rightEdge - x1), Math.abs(yi - y));
-      }
-    }
-    const dashed = !["active", "confirmed"].includes(d.status);
-    ctx.strokeStyle = rgba(stroke, 0.65);
-    ctx.lineWidth = 1;
-    ctx.setLineDash(dashed ? [4, 3] : []);
-    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
-    ctx.setLineDash([]);
-    const base = d.label || shortName(d);
-    const tag = base && d.price_from != null
-      ? base + " " + Number(d.price_from).toFixed(a.digits)
-      : base;
-    if (tag) {
-      if (nearPrice(y) && nearPriceLabels >= 2) return;
-      ctx.font = "600 9.5px Cairo, system-ui, sans-serif";
-      const tw = ctx.measureText(tag).width + 4;
-      // a reference level runs the whole width, so its name goes to the left
-      // margin clear of the tool rail, away from the price axis
-      const bx = fullWidth ? 44 : Math.max(0, x2 - tw);
-      if (free(bx, y - 6, tw, 11)) {
-        if (nearPrice(y)) nearPriceLabels += 1;
-        ctx.fillStyle = rgba(stroke, 0.85);
-        ctx.textAlign = "left";
-        ctx.fillText(tag, bx, y - 2);
-        hitTags.push({ x: bx, y: y - 6.5, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
-      }
-    }
-  });
-
-  labels.forEach((d) => {
-    const rs = revealStateOf(d);
-    if (!rs.vis || rs.p < 0.75) return;
-    const y = yOf(d.price_from);
-    if (y == null) return;
-    let x = xOf(d.t_from);
-    if (x == null) x = rightEdge - 60;
-    const text = d.label || shortName(d);
-    if (!text) return;
-    if (nearPrice(y) && nearPriceLabels >= 2) return;
-    ctx.font = "700 10px Cairo, system-ui, sans-serif";
-    const tw = ctx.measureText(text).width + 4;
-    const up = d.direction === "bull";
-    const bx = Math.max(0, Math.min(x - tw / 2, rightEdge - tw));
-    const by = up ? y - 15 : y + 3;
-    if (!free(bx, by, tw, 11)) return;
-    if (nearPrice(y)) nearPriceLabels += 1;
-    ctx.fillStyle = rgba(markupColor(d), 0.95);
-    ctx.textAlign = "center";
-    ctx.fillText(text, bx + tw / 2, by + 8);
-    hitTags.push({ x: bx, y: by, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
-  });
-
-  if (!state.hiddenModules.has("structure")) {
-    ctx.font = "500 8px Cairo, system-ui, sans-serif";
-    ctx.textAlign = "center";
-    minorLabels.forEach((d) => {
-      // the wave names are context, not a step of the reveal: they are already
-      // on the chart while the pen is still drawing the confirmed marks
-      const x = xOf(d.t_from), y = yOf(d.price_from);
-      if (x == null || y == null || x < 12 || x > rightEdge - 12) return;
-      const text = d.label || "";
-      if (!text) return;
-      const tw = ctx.measureText(text).width + 3;
-      const up = d.direction === "bull";
-      const by = up ? y - 12 : y + 3;
-      if (!free(x - tw / 2, by, tw, 9)) return;
-      ctx.fillStyle = rgba(markupInk(), 0.38);
-      ctx.fillText(text, x, by + 7);
-    });
-  }
-
-  if (!state.hiddenModules.has("structure") && a.structure && a.structure.swings) {
-    ctx.font = "600 9px Cairo, system-ui, sans-serif";
-    a.structure.swings.slice(-10).forEach((s) => {
-      if (!s.label || s.label.length > 2) return;
-      const x = xOf(s.t), y = yOf(s.price);
-      // a swing that scrolled off the left edge must not leave a half letter behind
-      if (x == null || y == null || x > rightEdge || x < 8) return;
-      const isHigh = s.kind === "high";
-      const ty = isHigh ? y - 5 : y + 10;
-      if (!free(x - 7, ty - 8, 14, 10)) return;
-      // one ink for every label: the candle colour is the only colour on the chart
-      ctx.fillStyle = rgba(markupInk(), 0.62);
-      ctx.textAlign = "center";
-      ctx.fillText(s.label, x, ty);
-    });
-  }
 
   if (reveal && tip) {
     // the pen: where the analyst's hand is right now
