@@ -658,8 +658,13 @@ function drawOverlay() {
     const rs = revealStateOf(d);
     if (!rs.vis) return;
     if (d.kind === "trendline") {
-      const x1 = xOf(d.p1.t), y1 = yOf(d.p1.price);
+      const isBrk0 = d.subtype === "bos" || d.subtype === "choch";
+      let x1 = xOf(d.p1.t);
+      const y1 = yOf(d.p1.price);
       const x2 = xOf(d.p2.t), y2 = yOf(d.p2.price);
+      // the swing a break is named after can sit before the candles on screen:
+      // the level still runs in from the left edge instead of vanishing
+      if (x1 == null && isBrk0 && x2 != null) x1 = 0;
       if ([x1, y1, x2, y2].some((v) => v == null) || x2 === x1) return;
       // a break is one short diagonal from the swing to the candle that broke it;
       // only a trend line carries on to the right edge
@@ -678,7 +683,7 @@ function drawOverlay() {
       if (isBreak && d.label) {
         // a break that has scrolled off the left edge leaves a stranded label at
         // the margin: no line visible, no name either
-        if (x1 < 60 || x2 < 60 || x1 > rightEdge - 6) return;
+        if (x2 < 30 || x2 > rightEdge + 4) return;
         // the name sits above the line, clear of the candles
         const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
         const above = y2 <= y1;
