@@ -207,6 +207,44 @@ def _ensure_marks(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     return a
 
 
+def _entry_reply(r: Dict[str, Any]) -> str:
+    """«وريني الدخول»: the trade lines only, no essay."""
+    d = int(r.get("digits") or 2)
+
+    def f(v: Any) -> str:
+        if v is None:
+            return "—"
+        return ("{:,.%df}" % d).format(float(v))
+
+    e = r.get("entry") or {}
+    lines: List[str] = []
+    if r.get("direction_ar"):
+        lines.append("الاتجاه %s." % r["direction_ar"])
+    if e.get("kind") == "zone" and e.get("from") is not None and e.get("to") is not None \
+            and e["from"] != e["to"]:
+        lines.append("منطقة الدخول (%s): بين %s و %s%s."
+                     % (e.get("name_ar") or "منطقة", f(e["from"]), f(e["to"]),
+                        " شرطية" if e.get("conditional") else ""))
+    elif e.get("trigger") is not None or e.get("from") is not None:
+        lines.append("الدخول: %s عند %s%s."
+                     % (e.get("name_ar") or "مستوى", f(e.get("trigger") if e.get("trigger") is not None else e.get("from")),
+                        " شرطي" if e.get("conditional") else ""))
+    else:
+        lines.append("مفيش منطقة دخول صالحة على الفريم ده دلوقتي.")
+    inv = (r.get("invalidation") or {})
+    if inv.get("price") is not None:
+        lines.append("الإبطال: " + (inv.get("note_ar") or ""))
+    tg = r.get("targets") or []
+    if tg:
+        lines.append("الأهداف: " + "، ".join(
+            "%s عند %s" % (t.get("name_ar") or "سيولة", f(t.get("price"))) for t in tg) + ".")
+    if r.get("rr"):
+        lines.append("هدف/خطر %sR." % r["rr"])
+    if r.get("setup_ar"):
+        lines.append(r["setup_ar"])
+    return "\n".join(lines)
+
+
 def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     """One frame, one story: the strong block, the break, the liquidity, the EQ.
 
@@ -406,7 +444,8 @@ def chat(body: ChatIn) -> Any:
     # three, always in that order, always ending on the entry frame.
     named_frames = [f for f in wanted_frames if f in TF_RANK]
     explicit_frames = bool(parsed.get("frames"))
-    ladder_mode = (len(named_frames) >= 2) or (intent in ("analyze", "compare") and not explicit_frames)
+    ladder_mode = (len(named_frames) >= 2) or (
+        intent in ("analyze", "compare", "continue", "show_entry") and not explicit_frames)
     if ladder_mode:
         tf = "15m"
     elif named_frames:
@@ -480,6 +519,10 @@ def chat(body: ChatIn) -> Any:
     intent = parsed["intent"]
     if report and intent in ("analyze", "compare"):
         reply = report["text_ar"]
+    elif report and intent == "continue":
+        reply = "ماشي، بكمّل من نفس التحليل.\n" + report["text_ar"]
+    elif report and intent == "show_entry":
+        reply = _entry_reply(report)
     elif intent == "signal":
         reply = narrator.signal_text(result.get("signal") or {}, result)
     elif intent == "compare":

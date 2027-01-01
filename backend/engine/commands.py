@@ -132,6 +132,20 @@ def parse(message: str, current_symbol: str, current_tf: str) -> Dict[str, Any]:
 
     intent["module"] = (intent.get("modules") or [None])[0]
 
+    # continuing the conversation, not starting a new one: «كمّل» keeps the read
+    # that is already on the chart, «وريني الدخول» goes straight to the trade
+    if any(k in t for k in ["كمل", "continue", "رجع للتحليل", "كمل التحليل"]):
+        intent["intent"] = "continue"
+        intent["understood_ar"] = "فهمت: أكمل على نفس التحليل اللي قدامك."
+        intent["reply_ar"] = "ماشي، بكمّل من نفس التحليل."
+        return intent
+    if any(k in t for k in ["وريني الدخول", "فين الدخول", "الدخول فين", "show entry",
+                            "وريني منطقة الدخول", "فين منطقة الدخول"]):
+        intent["intent"] = "show_entry"
+        intent["understood_ar"] = "فهمت: عايز منطقة الدخول والإبطال والأهداف."
+        intent["reply_ar"] = "بوريك منطقة الدخول والإبطال والأهداف."
+        return intent
+
     if any(k in t for k in ["خطة", "خطه", "صفقة", "صفقه", "signal", "توصية", "توصيه", "أشتري", "اشتري", "أبيع", "ابيع", "أدخل", "ادخل"]):
         intent["intent"] = "signal"
     elif any(k in t for k in ["امسح", "شيل الرسومات", "مسح", "clear", "نضف الشارت"]):

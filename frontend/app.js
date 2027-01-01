@@ -462,8 +462,9 @@ function drawOverlay() {
   const live = visible.filter((d) => !DEAD.includes(d.status));
   const dead = visible.filter((d) => DEAD.includes(d.status)).slice(0, 7);
   const shown = live.concat(dead);
-  const zones = shown.filter((d) => d.kind === "zone");
-  const lines = shown.filter((d) => d.kind === "level" || d.kind === "trendline");
+  const zones = shown.filter((d) => d.kind === "zone").sort((x, y) => moduleRank(x) - moduleRank(y));
+  const lines = shown.filter((d) => d.kind === "level" || d.kind === "trendline")
+    .sort((x, y) => moduleRank(x) - moduleRank(y));
   const labels = shown.filter((d) => d.kind === "label" && d.subtype !== "sweep").slice(-3)
     .concat(shown.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
 
@@ -478,8 +479,8 @@ function drawOverlay() {
     const stroke = markupColor(d);
     // one connected path through every swing, the way a hand draws structure:
     // a dot on each pivot, a line from each pivot to the next
-    ctx.strokeStyle = rgba(stroke, 0.85);
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = rgba(stroke, 0.75);
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     coords.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.stroke();
@@ -541,8 +542,8 @@ function drawOverlay() {
     const faded = isDead || d.status === "mitigated" || d.status === "partial";
     const soft = d.module === "sessions" ? 0.5 : 1;
     const stroke = markupColor(d);
-    ctx.fillStyle = rgba(stroke, (faded ? 0.03 : 0.06) * soft);
-    ctx.strokeStyle = rgba(stroke, (faded ? 0.18 : 0.42) * soft);
+    ctx.fillStyle = rgba(stroke, (faded ? 0.02 : 0.04) * soft);
+    ctx.strokeStyle = rgba(stroke, (faded ? 0.16 : 0.38) * soft);
     ctx.lineWidth = 1;
     ctx.setLineDash(["active", "confirmed"].includes(d.status) ? [] : [4, 3]);
     roundRect(ctx, x1, top, Math.max(3, x2 - x1), height, 3);
@@ -578,16 +579,20 @@ function drawOverlay() {
       const isBreak = d.subtype === "bos" || d.subtype === "choch";
       const slope = (y2 - y1) / (x2 - x1);
       const yEnd = isBreak ? y2 : y2 + slope * (rightEdge - x2);
-      ctx.strokeStyle = rgba(markupColor(d), isBreak ? 0.8 : 0.55);
-      ctx.lineWidth = isBreak ? 1.2 : 1.1;
+      ctx.strokeStyle = rgba(markupColor(d), isBreak ? 0.75 : 0.5);
+      ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(isBreak ? x2 : rightEdge, yEnd); ctx.stroke();
       if (isBreak && d.label) {
+        // a break that has scrolled off the left edge leaves a stranded label at
+        // the margin: no line visible, no name either
+        if (x2 < 26 || x1 > rightEdge - 6) return;
         // the name sits above the line, clear of the candles
         const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
         const above = y2 <= y1;
-        ctx.font = "700 9px Cairo, system-ui, sans-serif";
-        ctx.fillStyle = rgba(markupColor(d), 0.9);
+        ctx.font = "600 9px Cairo, system-ui, sans-serif";
+        ctx.fillStyle = rgba(markupColor(d), 0.85);
         ctx.textAlign = "center";
+        if (!free(mx - 14, my - 8, 28, 12)) return;
         ctx.fillText(d.label, Math.max(14, Math.min(mx, rightEdge - 14)), my + (above ? -6 : 13));
       }
       return;
@@ -611,20 +616,22 @@ function drawOverlay() {
     }
     const stroke = markupColor(d);
     const dashed = !["active", "confirmed"].includes(d.status);
-    ctx.strokeStyle = rgba(stroke, 0.7);
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = rgba(stroke, 0.65);
+    ctx.lineWidth = 1;
     ctx.setLineDash(dashed ? [4, 3] : []);
     ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
     ctx.setLineDash([]);
     const tag = d.subtype === "equilibrium" ? "" : (d.label || shortName(d));
     if (tag) {
       if (nearPrice(y) && nearPriceLabels >= 2) return;
-      ctx.font = "700 10px Cairo, system-ui, sans-serif";
+      ctx.font = "600 9.5px Cairo, system-ui, sans-serif";
       const tw = ctx.measureText(tag).width + 4;
-      const bx = Math.max(0, x2 - tw);
+      // a reference level runs the whole width, so its name goes to the left
+      // margin, away from the price axis and from the candles on the right
+      const bx = fullWidth ? 4 : Math.max(0, x2 - tw);
       if (free(bx, y - 6, tw, 11)) {
         if (nearPrice(y)) nearPriceLabels += 1;
-        ctx.fillStyle = rgba(stroke, 0.92);
+        ctx.fillStyle = rgba(stroke, 0.85);
         ctx.textAlign = "left";
         ctx.fillText(tag, bx, y - 2);
         hitTags.push({ x: bx, y: y - 6.5, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
@@ -720,6 +727,18 @@ function drawOverlay() {
 const MARKUP = "#d8e0ee";
 const MARKUP_LIGHT = "#2b3550";
 
+/* a hand analyst's ink: a few quiet tones, never a colour wheel. Structure is
+   cool grey, supply and demand a soft gold, gaps a faded blue, liquidity grey.
+   Entry and invalidation keep a hint of blue and clay so the trade reads last. */
+const MUTED = {
+  structure: "#b7c2d2", orderblocks: "#c6ab7d", ranges: "#c6ab7d", fvg: "#8fa8c2",
+  liquidity: "#98a3b0", sessions: "#98a3b0", sr: "#9aa6b4", plan: "#b9c4d4",
+};
+const MUTED_LIGHT = {
+  structure: "#2b3550", orderblocks: "#6b5636", ranges: "#6b5636", fvg: "#33506e",
+  liquidity: "#3f4a58", sessions: "#3f4a58", sr: "#3a4553", plan: "#2b3550",
+};
+
 /* the markup has to read on both themes: light ink on the dark chart, dark ink
    on the light one, or the labels vanish into the background */
 function markupInk() {
@@ -727,7 +746,19 @@ function markupInk() {
 }
 
 function markupColor(d) {
-  return markupInk();
+  const light = document.body.classList.contains("theme-light");
+  if (d && d.subtype === "entry") return light ? "#1f4f86" : "#8fb3e0";
+  if (d && (d.subtype === "stop" || d.subtype === "invalidation")) return light ? "#8a2f2a" : "#c98b84";
+  if (d && (d.subtype === "tp1" || d.subtype === "tp2")) return light ? "#1f6a4c" : "#86b39b";
+  const map = light ? MUTED_LIGHT : MUTED;
+  return (map && map[d && d.module]) || markupInk();
+}
+
+/* structure first, then the zones, then liquidity, then the trade on top */
+const MODULE_ORDER = ["structure", "orderblocks", "fvg", "ranges", "liquidity", "sessions", "sr", "plan"];
+function moduleRank(d) {
+  const i = MODULE_ORDER.indexOf(d && d.module);
+  return i < 0 ? 50 : i;
 }
 
 function shortName(d) {
