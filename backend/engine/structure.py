@@ -146,6 +146,25 @@ def analyse_structure(candles: List[Candle], k: int = 2, name: str = "internal")
     last_high = highs[-1] if highs else None
     last_low = lows[-1] if lows else None
 
+    # equal highs / lows: two swings of the same kind sitting at the same price
+    # are a pool of liquidity, and the reference names them EQH and EQL
+    # two swings within about eight hundredths of a percent of price are the
+    # same level in the reference's eyes; the ATR floor keeps quiet symbols sane
+    atr = last_atr(candles, 14) or 0.0
+    tol = max(float(candles[-1]["c"]) * 0.0008, atr * 0.15) if candles else 0.0
+    equals: List[Dict[str, Any]] = []
+    if tol:
+        for kind, label in (("high", "EQH"), ("low", "EQL")):
+            seq = [p for p in pivots if p["kind"] == kind]
+            for a, b in zip(seq, seq[1:]):
+                if abs(a["price"] - b["price"]) <= tol:
+                    equals.append({
+                        "type": label, "i": b["i"], "t": int(b["t"]),
+                        "t_from": int(a["t"]),
+                        "price": round((a["price"] + b["price"]) / 2.0, 5),
+                        "direction": "bear" if kind == "high" else "bull",
+                    })
+
     # a trend read from the last two swings, independent of the event stream
     swing_trend = "ranging"
     if len(highs) >= 2 and len(lows) >= 2:
@@ -161,6 +180,7 @@ def analyse_structure(candles: List[Candle], k: int = 2, name: str = "internal")
         "k": k,
         "pivots": pivots,
         "events": events,
+        "equals": equals,
         "trend": trend,
         "swing_trend": swing_trend,
         "last_swing_high": last_high,

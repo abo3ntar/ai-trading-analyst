@@ -232,6 +232,27 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             })
         add(lines, "structure")
 
+        # equal highs and lows: a pool of liquidity sitting at one price, named
+        # the way the reference names it
+        eqs = []
+        for eq in (external.get("equals") or []):
+            if int(eq["t"]) < int(window_start):
+                continue
+            eqs.append({
+                "id": "eq-%s-%s-%d" % (eq["type"].lower(), tf, eq["t"]),
+                "kind": "level", "module": "structure", "subtype": eq["type"].lower(),
+                "direction": eq["direction"],
+                "name_ar": "قمم متساوية" if eq["type"] == "EQH" else "قيعان متساوية",
+                "name_en": eq["type"], "tf": tf,
+                "t_from": eq["t_from"], "t_to": eq["t"],
+                "price_from": eq["price"], "price_to": eq["price"],
+                "status": "confirmed",
+                "reason_ar": "قمتين أو قاعين عند نفس السعر: سيولة مستنية عند المستوى ده",
+                "color": "#ef5350" if eq["type"] == "EQH" else "#26a69a",
+                "label": eq["type"],
+            })
+        add(eqs, "structure")
+
     # the swing-to-swing line a trader draws by hand: high, low, high...
     zig = []
     pts = internal["pivots"][-12:]

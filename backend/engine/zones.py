@@ -111,7 +111,10 @@ def detect_order_blocks(candles: List[Candle], events: List[Dict[str, Any]], tf:
             "subtype": kind,
             "direction": "bull" if bullish else "bear",
             "name_ar": name_ar,
-            "name_en": ("Bullish Order Block" if bullish else "Bearish Order Block"),
+            # the reference names its zones by side: a supply block overhead is a
+            # Strong High, the demand block underneath is a Weak Low
+            "name_en": ("Weak Low" if bullish else "Strong High"),
+            "strength": "weak" if bullish else "strong",
             "tf": tf,
             "t_from": int(block["t"]),
             "t_to": None,
