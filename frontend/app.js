@@ -108,7 +108,7 @@ function buildThemePanel() {
 let reveal = null;
 // his reference draws fast: the marks land in the first seconds and the chart
 // that stays on screen is the finished one
-const REVEAL_STEP_MS = 180;
+const REVEAL_STEP_MS = 120;
 const REVEAL_MAX_STEPS = 22;
 const REVEAL_ORDER = { orderblocks: 1, fvg: 2, structure: 3, liquidity: 4, ranges: 5, sessions: 6, sr: 7, plan: 8 };
 let tip = null;
