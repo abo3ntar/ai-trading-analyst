@@ -633,7 +633,7 @@ function drawOverlay() {
     const tag = (() => {
       // his question was «فين المقاومة دي؟»: every mark carries its price on the
       // chart, not only in the panel
-      const base = shortName(d);
+      const base = (d.module === "orderblocks" && d.name_en) ? d.name_en : shortName(d);
       if (!base) return "";
       const lo = Math.min(d.price_from ?? 0, d.price_to ?? d.price_from ?? 0);
       const hi = Math.max(d.price_from ?? 0, d.price_to ?? d.price_from ?? 0);
@@ -820,7 +820,8 @@ function drawOverlay() {
       const up = d.direction === "bull";
       const by = up ? y - 12 : y + 3;
       if (!free(x - tw / 2, by, tw, 9)) return;
-      ctx.fillStyle = rgba(markupInk(), 0.38);
+      // the reference's internal labels are tiny but coloured, not grey
+      ctx.fillStyle = rgba(d.color || markupInk(), 0.6);
       ctx.fillText(text, x, by + 7);
     });
   }
@@ -894,6 +895,11 @@ function markupInk() {
 
 function markupColor(d) {
   const light = document.body.classList.contains("theme-light");
+  // the reference colours its zones by side: a supply block overhead is red,
+  // the demand block under price is blue
+  if (d && d.module === "orderblocks") {
+    return d.direction === "bull" ? (light ? "#1f4f86" : "#2962ff") : (light ? "#8a2f2a" : "#f23645");
+  }
   if (d && d.subtype === "entry") return light ? "#1f4f86" : "#8fb3e0";
   if (d && (d.subtype === "stop" || d.subtype === "invalidation")) return light ? "#8a2f2a" : "#c98b84";
   if (d && (d.subtype === "tp1" || d.subtype === "tp2")) return light ? "#1f6a4c" : "#86b39b";
