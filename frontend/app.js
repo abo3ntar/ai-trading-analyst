@@ -545,8 +545,11 @@ function drawOverlay() {
     const faded = isDead || d.status === "mitigated" || d.status === "partial";
     const soft = d.module === "sessions" ? 0.5 : 1;
     const stroke = markupColor(d);
-    ctx.fillStyle = rgba(stroke, (faded ? 0.02 : 0.04) * soft);
-    ctx.strokeStyle = rgba(stroke, (faded ? 0.16 : 0.38) * soft);
+    // the trade zone is the one block that gets a little colour, the way his
+    // reference highlights the zone that matters: a soft amber wash, still thin
+    const isEntryZone = d.module === "plan" && (d.subtype === "entry" || d.subtype === "ote");
+    ctx.fillStyle = isEntryZone ? rgba("#c6ab7d", 0.12) : rgba(stroke, (faded ? 0.02 : 0.04) * soft);
+    ctx.strokeStyle = isEntryZone ? rgba("#c6ab7d", 0.6) : rgba(stroke, (faded ? 0.16 : 0.38) * soft);
     ctx.lineWidth = 1;
     ctx.setLineDash(["active", "confirmed"].includes(d.status) ? [] : [4, 3]);
     roundRect(ctx, x1, top, Math.max(3, x2 - x1), height, 3);
@@ -597,7 +600,7 @@ function drawOverlay() {
       if (isBreak && d.label) {
         // a break that has scrolled off the left edge leaves a stranded label at
         // the margin: no line visible, no name either
-        if (x2 < 26 || x1 > rightEdge - 6) return;
+        if (x1 < 60 || x2 < 60 || x1 > rightEdge - 6) return;
         // the name sits above the line, clear of the candles
         const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
         const above = y2 <= y1;
@@ -628,6 +631,17 @@ function drawOverlay() {
       tip = { x: x2, y, c: d.color };
     }
     const stroke = markupColor(d);
+    // the trade block: the entry line and the invalidation bound the risk, and
+    // that band is the one shape on the chart that gets a wash of colour, the
+    // way his reference highlights the zone that matters
+    if (d.module === "plan" && d.subtype === "entry") {
+      const inv = shown.find((x) => x.module === "plan" && x.subtype === "invalidation");
+      const yi = inv ? yOf(inv.price_from) : null;
+      if (yi != null) {
+        ctx.fillStyle = rgba("#c6ab7d", 0.09);
+        ctx.fillRect(x1, Math.min(y, yi), Math.max(0, rightEdge - x1), Math.abs(yi - y));
+      }
+    }
     const dashed = !["active", "confirmed"].includes(d.status);
     ctx.strokeStyle = rgba(stroke, 0.65);
     ctx.lineWidth = 1;
@@ -643,8 +657,8 @@ function drawOverlay() {
       ctx.font = "600 9.5px Cairo, system-ui, sans-serif";
       const tw = ctx.measureText(tag).width + 4;
       // a reference level runs the whole width, so its name goes to the left
-      // margin, away from the price axis and from the candles on the right
-      const bx = fullWidth ? 4 : Math.max(0, x2 - tw);
+      // margin clear of the tool rail, away from the price axis
+      const bx = fullWidth ? 44 : Math.max(0, x2 - tw);
       if (free(bx, y - 6, tw, 11)) {
         if (nearPrice(y)) nearPriceLabels += 1;
         ctx.fillStyle = rgba(stroke, 0.85);
