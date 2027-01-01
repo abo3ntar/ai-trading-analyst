@@ -531,7 +531,9 @@ function drawOverlay() {
   const near = (d) => Math.abs((d.price_from || 0) - a.price);
   // the breaks come first: they are the thing he reads the chart for, and a cap
   // that fills up with levels was dropping every BOS label
-  const refBreaks = allLines.filter((d) => d.module !== "plan" && isBreak(d)).sort((x, y) => near(x) - near(y)).slice(0, 3);
+  // every break on the frame is drawn, not the three nearest the price: the
+  // reference chart is covered in them and that is what he reads
+  const refBreaks = allLines.filter((d) => d.module !== "plan" && isBreak(d)).sort((x, y) => (x.t_from || 0) - (y.t_from || 0));
   const refLevels = allLines.filter((d) => d.module !== "plan" && !isBreak(d)).sort((x, y) => near(x) - near(y)).slice(0, 2);
   const refLines = refBreaks.concat(refLevels);
   const lines = planLines.concat(refLines).sort((x, y) => moduleRank(x) - moduleRank(y));
