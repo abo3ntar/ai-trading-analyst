@@ -184,11 +184,11 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             step = len(items) / float(cap)
             return [items[min(len(items) - 1, int(i * step))] for i in range(cap)]
 
-        # the course rule: only the main structure is drawn, and a break that
-        # did not take the liquidity in front of it is a sweep, not a BOS
-        main_events = [e for e in external["events"] if e.get("idm_taken", True)]
+        # every structural break on the frame is drawn: the inducement is
+        # liquidity taken afterwards, not a condition for calling a break a BOS
+        main_events = list(external["events"])
         evs = []
-        for ev in main_events[-6:]:
+        for ev in main_events[-10:]:
             evs.append({
                 "id": f"{ev['type'].lower()}-{ev['structure']}-{tf}-{ev['t']}", "kind": "label",
                 "module": "structure", "subtype": ev["type"].lower(), "direction": ev["direction"],
@@ -206,7 +206,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         # every break that happened inside the candles on screen, not only the
         # newest six: a chart that shows two weeks of waves must label those
         # waves, otherwise the BOS names stop where the history stops
-        shown_events = spread(main_events, 8)
+        shown_events = spread(main_events, 16)
         for ev in shown_events:
             # a break is a diagonal from the swing that was broken to the candle
             # that broke it, the way a hand draws it: not a horizontal level
@@ -245,7 +245,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 
     # the block that matters is the one that produced a main-structure break,
     # not every block the internal waves left behind
-    ob = zones.detect_order_blocks(basis, main_events[-4:] if main_events else external["events"][-4:], tf, max_blocks=3)
+    ob = zones.detect_order_blocks(basis, main_events[-5:] if main_events else external["events"][-5:], tf, max_blocks=4)
     add(ob, "orderblocks")
 
     fvg = zones.detect_fvg(basis, tf)
@@ -506,7 +506,8 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     breaks = [d for d in keep if d.get("kind") in ("level", "trendline") and d.get("subtype") in ("bos", "choch")]
     if len(breaks) > 2:
         keep = [d for d in keep if d not in breaks]
-        keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-6:])
+        # he asked not to be stingy: every structural break on the frame is drawn
+        keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-14:])
     # nothing is dropped for being one mark too many. Two marks that sit on the
     # same price band are the same mark twice, and that is what gets collapsed.
     keep = _dedupe(keep)

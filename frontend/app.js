@@ -108,7 +108,7 @@ function buildThemePanel() {
 let reveal = null;
 // his reference draws fast: the marks land in the first seconds and the chart
 // that stays on screen is the finished one
-const REVEAL_STEP_MS = 140;
+const REVEAL_STEP_MS = 180;
 const REVEAL_MAX_STEPS = 22;
 const REVEAL_ORDER = { orderblocks: 1, fvg: 2, structure: 3, liquidity: 4, ranges: 5, sessions: 6, sr: 7, plan: 8 };
 let tip = null;
@@ -666,9 +666,16 @@ function drawOverlay() {
       const isBreak = d.subtype === "bos" || d.subtype === "choch";
       const slope = (y2 - y1) / (x2 - x1);
       const yEnd = isBreak ? y2 : y2 + slope * (rightEdge - x2);
+      const xEnd = isBreak ? x2 : rightEdge;
       ctx.strokeStyle = rgba(markupColor(d), isBreak ? 0.75 : 0.5);
       ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(isBreak ? x2 : rightEdge, yEnd); ctx.stroke();
+      // a hand draws the line: it runs from the broken level towards the candle
+      // that broke it, and the name lands when the stroke arrives
+      const p = rs.p == null ? 1 : rs.p;
+      const tx = x1 + (xEnd - x1) * p;
+      const ty = y1 + (yEnd - y1) * p;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(tx, ty); ctx.stroke();
+      if (p < 0.95) return;
       if (isBreak && d.label) {
         // a break that has scrolled off the left edge leaves a stranded label at
         // the margin: no line visible, no name either
