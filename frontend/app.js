@@ -146,6 +146,8 @@ function clearDrawLog() {
 }
 
 function setCaption(text) {
+  // he asked for a chart with no words on it: the caption is off for good
+  return;
   const cap = $("drawCaption");
   if (!cap) return;
   if (!text) { cap.hidden = true; cap.textContent = ""; return; }

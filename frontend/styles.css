@@ -601,3 +601,6 @@ body.theme-light .talk-btn { background: rgba(255,255,255,.9); border-color: rgb
 
 /* his reference has no chips bar under the chart: the read lives in the report */
 .mtf-bar, .mtf-sentence { display: none !important; }
+
+/* no words on the chart */
+.draw-caption { display: none !important; }
