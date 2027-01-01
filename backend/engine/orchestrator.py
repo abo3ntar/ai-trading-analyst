@@ -173,6 +173,34 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         counts[module] = counts.get(module, 0) + len(items)
 
     if "structure" in enabled:
+        window_start = candles[-chart_limit]["t"] if len(candles) > chart_limit else candles[0]["t"]
+
+        def spread(events, cap):
+            # the newest sixteen all sit at the right edge; the labels have to
+            # spread across the waves that are actually on screen
+            items = [e for e in events if int(e["t"]) >= int(window_start)]
+            if len(items) <= cap:
+                return items
+            step = len(items) / float(cap)
+            return [items[min(len(items) - 1, int(i * step))] for i in range(cap)]
+
+        # the waves inside the swings: every small pivot that gets taken out.
+        # They are drawn as a quiet grey name, no price, no line: the confirmed
+        # break is the one that carries the colour and the number.
+        micro = structure.analyse_structure(basis, k=1, name="micro")
+        waves = []
+        for ev in spread(micro["events"], 30):
+            waves.append({
+                "id": "wave-%s-%s" % (ev["type"].lower(), ev["t"]), "kind": "label",
+                "module": "structure", "subtype": ev["type"].lower(), "direction": ev["direction"],
+                "name_ar": "كسر موجة" if ev["type"] == "BOS" else "تغير طابع موجة",
+                "name_en": ev["type"], "tf": tf, "t_from": ev["t"], "t_to": None,
+                "price_from": ev["level"], "price_to": ev["level"],
+                "status": "confirmed", "reason_ar": ev["reason_ar"],
+                "color": "#8b96a9", "label": ev["type"], "minor": True,
+            })
+        add(waves, "structure")
+
         evs = []
         for ev in internal["events"][-8:] + external["events"][-5:]:
             evs.append({
@@ -192,16 +220,6 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         # every break that happened inside the candles on screen, not only the
         # newest six: a chart that shows two weeks of waves must label those
         # waves, otherwise the BOS names stop where the history stops
-        window_start = candles[-chart_limit]["t"] if len(candles) > chart_limit else candles[0]["t"]
-        def spread(events, cap):
-            # the newest sixteen all sit at the right edge; the labels have to
-            # spread across the waves that are actually on screen
-            items = [e for e in events if int(e["t"]) >= int(window_start)]
-            if len(items) <= cap:
-                return items
-            step = len(items) / float(cap)
-            return [items[min(len(items) - 1, int(i * step))] for i in range(cap)]
-
         shown_events = spread(internal["events"], 14) + spread(external["events"], 6)
         for ev in shown_events:
             # a break is a diagonal from the swing that was broken to the candle
@@ -522,7 +540,7 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
             # its own time is part of its identity. Two waves can break the same
             # level twice, and both of them happened.
             key = (d["subtype"], round(float(d.get("price_from") or 0), 3), d.get("direction"),
-                   d.get("t_to") if d.get("kind") != "label" else None)
+                   d.get("t_to") if d.get("kind") != "label" else (d.get("t_from") if d.get("minor") else None))
             if key in seen:
                 continue
             seen.add(key)
@@ -561,7 +579,7 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     # lines first, tags second: a tag must never be the reason a drawn break goes
     for d in sorted(deduped, key=lambda x: (0 if x.get("kind") in ("trendline", "level") else 1,
                                             -(x.get("t_from") or 0))):
-        if d.get("kind") in ("level", "label") and d.get("subtype") in ("bos", "choch"):
+        if d.get("kind") in ("level", "label") and d.get("subtype") in ("bos", "choch") and not d.get("minor"):
             px = float(d.get("price_from") or 0)
             if any(abs(px - p2) <= price * 0.0005 for p2 in seen_break):
                 drop.add(id(d))
@@ -588,7 +606,7 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
         # tags stack; a break line does not. The cap is for labels only, or the
         # BOS/CHoCH lines get thrown away to make room for two words.
         near = [d for d in deduped
-                if d.get("kind") == "label"
+                if d.get("kind") == "label" and not d.get("minor")
                 and d.get("subtype") not in ("entry", "invalidation")
                 and abs(float(d.get("price_from") or 0) - price) <= price * 0.006]
         if len(near) > 2:

@@ -173,7 +173,7 @@ function logDrawLine(text, isStart) {
 
 function revealItems(a) {
   const items = a.drawings.filter((d) =>
-    ["zone", "level", "label"].includes(d.kind) &&
+    ["zone", "level", "label"].includes(d.kind) && !d.minor &&
     !state.hiddenModules.has(d.module) && !state.hiddenDrawings.has(d.id));
   const price = a.price;
   const mid = (d) => (d.price_from != null && d.price_to != null ? (d.price_from + d.price_to) / 2 : d.price_from);
@@ -468,8 +468,11 @@ function drawOverlay() {
   const zones = shown.filter((d) => d.kind === "zone").sort((x, y) => moduleRank(x) - moduleRank(y));
   const lines = shown.filter((d) => d.kind === "level" || d.kind === "trendline")
     .sort((x, y) => moduleRank(x) - moduleRank(y));
-  const labels = shown.filter((d) => d.kind === "label" && d.subtype !== "sweep").slice(-3)
+  const labels = shown.filter((d) => d.kind === "label" && d.subtype !== "sweep" && !d.minor).slice(-3)
     .concat(shown.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
+  // the waves inside the swings come last: a quiet grey name that yields to
+  // every confirmed break and every price on the chart
+  const minorLabels = shown.filter((d) => d.kind === "label" && d.minor);
 
   shown.filter((d) => d.kind === "zigzag").forEach((d) => {
     const rs = revealStateOf(d);
@@ -692,6 +695,25 @@ function drawOverlay() {
     ctx.fillText(text, bx + tw / 2, by + 8);
     hitTags.push({ x: bx, y: by, w: tw, h: 13, price: d.price_from, to: d.price_to, digits: a.digits });
   });
+
+  if (!state.hiddenModules.has("structure")) {
+    ctx.font = "500 8px Cairo, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    minorLabels.forEach((d) => {
+      const rs = revealStateOf(d);
+      if (!rs.vis || rs.p < 0.6) return;
+      const x = xOf(d.t_from), y = yOf(d.price_from);
+      if (x == null || y == null || x < 12 || x > rightEdge - 12) return;
+      const text = d.label || "";
+      if (!text) return;
+      const tw = ctx.measureText(text).width + 3;
+      const up = d.direction === "bull";
+      const by = up ? y - 12 : y + 3;
+      if (!free(x - tw / 2, by, tw, 9)) return;
+      ctx.fillStyle = rgba(markupInk(), 0.38);
+      ctx.fillText(text, x, by + 7);
+    });
+  }
 
   if (!state.hiddenModules.has("structure") && a.structure && a.structure.swings) {
     ctx.font = "600 9px Cairo, system-ui, sans-serif";
