@@ -644,17 +644,18 @@ function drawOverlay() {
       return base + " " + Number(edge).toFixed(a.digits);
     })();
     const zy = top + height / 2;
-    if (tag && nearPrice(zy) && nearPriceLabels >= 1) return;
-    if (height >= 11 && x2 - x1 >= 52 && tag) {
+    // the reference writes its zone name at the zone's right edge, level with
+    // the middle of the block, and every block carries one
+    if (tag && height >= 9) {
       ctx.font = "600 9px Cairo, system-ui, sans-serif";
       const tw = ctx.measureText(tag).width + 6;
-      const ty = top + 1;
-      if (free(x1 + 2, ty, tw, 12)) {
-        if (nearPrice(zy)) nearPriceLabels += 1;
-        ctx.fillStyle = rgba(stroke, 0.8);
+      const ty = Math.min(Math.max(zy - 6, 0), h - 12);
+      const tx = Math.max(x1 + 2, x2 - tw - 2);
+      if (free(tx, ty, tw, 12)) {
+        ctx.fillStyle = rgba(stroke, 0.85);
         ctx.textAlign = "left";
-        ctx.fillText(tag, x1 + 5, ty + 9);
-        hitTags.push({ x: x1 + 2, y: ty, w: tw, h: 12, price: d.price_from, to: d.price_to, digits: a.digits });
+        ctx.fillText(tag, tx + 3, ty + 9);
+        hitTags.push({ x: tx, y: ty, w: tw, h: 12, price: d.price_from, to: d.price_to, digits: a.digits });
       }
     }
   });
