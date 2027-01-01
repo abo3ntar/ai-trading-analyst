@@ -172,6 +172,10 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         drawings.extend(items)
         counts[module] = counts.get(module, 0) + len(items)
 
+    # the blocks are chosen from the breaks, so the list exists even when the
+    # structure layer itself is switched off
+    main_events = list(external["events"])
+
     if "structure" in enabled:
         window_start = candles[-chart_limit]["t"] if len(candles) > chart_limit else candles[0]["t"]
 
@@ -186,7 +190,6 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
 
         # every structural break on the frame is drawn: the inducement is
         # liquidity taken afterwards, not a condition for calling a break a BOS
-        main_events = list(external["events"])
         evs = []
         for ev in main_events:
             evs.append({
