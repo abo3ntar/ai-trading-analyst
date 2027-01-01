@@ -519,11 +519,15 @@ def chat(body: ChatIn) -> Any:
     try:
         data, source, warnings = provider.fetch_bundle(target_symbol["symbol"], tf,
                                                        orchestrator.MTF_FRAMES + walk_frames)
+        # "hide the gaps" is the frame without the gaps, not the gaps alone
+        mods_req = parsed.get("modules") or None
+        if intent == "hide" and mods_req:
+            drop = set(mods_req)
+            mods_req = [m for m in orchestrator.MODULES if m not in drop]
         result = orchestrator.analyze(target_symbol["symbol"], target_symbol["name_ar"], tf, data, source,
-                                      enabled_modules=parsed.get("modules") or None)
+                                      enabled_modules=mods_req)
         if len(wanted_frames) > 1:
-            result = _add_frames(result, target_symbol, data, source, tf, wanted_frames,
-                                 parsed.get("modules") or None)
+            result = _add_frames(result, target_symbol, data, source, tf, wanted_frames, mods_req)
     except Exception as exc:  # noqa: BLE001
         traceback.print_exc()
         return _err("مش قادر أجيب بيانات %s دلوقتي: %s" % (target_symbol["name_ar"], exc))
