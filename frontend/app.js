@@ -470,9 +470,13 @@ function drawOverlay() {
   const allLines = shown.filter((d) => d.kind === "level" || d.kind === "trendline");
   // four to six horizontal levels near price plus the trade's own lines
   const planLines = allLines.filter((d) => d.module === "plan");
-  const refLines = allLines.filter((d) => d.module !== "plan")
-    .sort((x, y) => Math.abs((x.price_from || 0) - a.price) - Math.abs((y.price_from || 0) - a.price))
-    .slice(0, 6);
+  const isBreak = (d) => d.subtype === "bos" || d.subtype === "choch";
+  const near = (d) => Math.abs((d.price_from || 0) - a.price);
+  // the breaks come first: they are the thing he reads the chart for, and a cap
+  // that fills up with levels was dropping every BOS label
+  const refBreaks = allLines.filter((d) => d.module !== "plan" && isBreak(d)).sort((x, y) => near(x) - near(y)).slice(0, 4);
+  const refLevels = allLines.filter((d) => d.module !== "plan" && !isBreak(d)).sort((x, y) => near(x) - near(y)).slice(0, 4);
+  const refLines = refBreaks.concat(refLevels);
   const lines = planLines.concat(refLines).sort((x, y) => moduleRank(x) - moduleRank(y));
   const labels = shown.filter((d) => d.kind === "label" && d.subtype !== "sweep" && !d.minor).slice(-3)
     .concat(shown.filter((d) => d.kind === "label" && d.subtype === "sweep").slice(-2));
@@ -722,7 +726,7 @@ function drawOverlay() {
   }
 
 
-  if (reveal && tip) {
+  if (false && reveal && tip) {  // no pen: his reference draws the mark, not the hand
     // the pen: where the analyst's hand is right now
     const cx = Math.max(4, Math.min(tip.x, rightEdge));
     const cy = Math.max(8, Math.min(tip.y, h - 8));
