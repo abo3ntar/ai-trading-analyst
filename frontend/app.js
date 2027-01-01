@@ -195,9 +195,13 @@ function importantZoneIds(items, price, env) {
     const hi = d.price_from != null ? Math.max(d.price_from, d.price_to ?? d.price_from) : null;
     return lo != null && hi >= env.lo && lo <= env.hi;
   };
-  return new Set(items
-    .filter((d) => d.kind === "zone" && !VP_SUBTYPES.has(d.subtype))
+  const pool = items.filter((d) => d.kind === "zone" && !VP_SUBTYPES.has(d.subtype));
+  // never leave a frame bare: with nothing inside the window, the nearest block
+  // still goes on the chart
+  const anyOnScreen = env ? pool.some(onScreen) : pool.length > 0;
+  return new Set(pool
     .sort((x, y) => {
+      if (!anyOnScreen) return Math.abs(zoneMid(x) - price) - Math.abs(zoneMid(y) - price);
       const ox = onScreen(x) ? 0 : 1, oy = onScreen(y) ? 0 : 1;
       if (ox !== oy) return ox - oy;
       return Math.abs(zoneMid(x) - price) - Math.abs(zoneMid(y) - price);
@@ -596,8 +600,10 @@ function drawOverlay() {
     // the trade zone is the one block that gets a little colour, the way his
     // reference highlights the zone that matters: a soft amber wash, still thin
     const isEntryZone = d.module === "plan" && (d.subtype === "entry" || d.subtype === "ote");
-    ctx.fillStyle = isEntryZone ? rgba("#c6ab7d", 0.12) : rgba(stroke, (faded ? 0.02 : 0.04) * soft);
-    ctx.strokeStyle = isEntryZone ? rgba("#c6ab7d", 0.6) : rgba(stroke, (faded ? 0.16 : 0.38) * soft);
+    // a block has to read as a block: the reference shades its zones clearly,
+    // and a 4% wash on a dark chart is nothing at all
+    ctx.fillStyle = isEntryZone ? rgba("#c6ab7d", 0.16) : rgba(stroke, (faded ? 0.06 : 0.11) * soft);
+    ctx.strokeStyle = isEntryZone ? rgba("#c6ab7d", 0.6) : rgba(stroke, (faded ? 0.26 : 0.5) * soft);
     ctx.lineWidth = 1;
     ctx.setLineDash(["active", "confirmed"].includes(d.status) ? [] : [4, 3]);
     roundRect(ctx, x1, top, Math.max(3, x2 - x1), height, 3);
