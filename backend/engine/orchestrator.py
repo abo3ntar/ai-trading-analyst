@@ -188,7 +188,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         # liquidity taken afterwards, not a condition for calling a break a BOS
         main_events = list(external["events"])
         evs = []
-        for ev in main_events[-10:]:
+        for ev in main_events:
             evs.append({
                 "id": f"{ev['type'].lower()}-{ev['structure']}-{tf}-{ev['t']}", "kind": "label",
                 "module": "structure", "subtype": ev["type"].lower(), "direction": ev["direction"],
@@ -206,7 +206,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         # every break that happened inside the candles on screen, not only the
         # newest six: a chart that shows two weeks of waves must label those
         # waves, otherwise the BOS names stop where the history stops
-        shown_events = spread(main_events, 16)
+        shown_events = main_events
         for ev in shown_events:
             # a break is a diagonal from the swing that was broken to the candle
             # that broke it, the way a hand draws it: not a horizontal level
@@ -219,7 +219,8 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
                 # from the swing that was broken to the point that broke it, and
                 # it stops there: one short diagonal, no extension
                 "p1": {"t": ev.get("level_t", ev["t"]), "price": ev["level"]},
-                "p2": {"t": ev["t"], "price": ev.get("break_price", ev["level"])},
+                # horizontal at the broken level, running to the candle that broke it
+                "p2": {"t": ev["t"], "price": ev["level"]},
                 "t_from": ev.get("level_t", ev["t"]), "t_to": ev["t"],
                 "price_from": ev["level"], "price_to": ev.get("break_price", ev["level"]),
                 "status": "confirmed", "reason_ar": ev["reason_ar"],
@@ -313,7 +314,7 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
             mtf_rows.append({"tf": frame, "tf_ar": TF_AR.get(frame, frame), "bias": "unknown",
                              "bias_ar": "بيانات غير كافية", "score": 0, "note": "لا توجد بيانات كافية"})
             continue
-        st = structure.analyse_structure(series, k=2 if frame not in ("1d", "1wk") else 2, name=frame)
+        st = structure.analyse_structure(series, k=5 if frame not in ("1d", "1wk") else 10, name=frame)
         b = structure.bias_of(st)
         mtf_rows.append({
             "tf": frame, "tf_ar": TF_AR.get(frame, frame), "bias": b["bias"], "bias_ar": b["bias_ar"],
@@ -507,7 +508,7 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     if len(breaks) > 2:
         keep = [d for d in keep if d not in breaks]
         # he asked not to be stingy: every structural break on the frame is drawn
-        keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-14:])
+        keep.extend(sorted(breaks, key=lambda d: d.get("t_from") or 0)[-40:])
     # nothing is dropped for being one mark too many. Two marks that sit on the
     # same price band are the same mark twice, and that is what gets collapsed.
     keep = _dedupe(keep)
