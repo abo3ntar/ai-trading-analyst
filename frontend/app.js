@@ -690,10 +690,18 @@ function drawOverlay() {
     if (!rs.vis || rs.p < 0.75) return;
     const y = yOf(d.price_from);
     if (y == null) return;
+    // no tag on this chart without its number: a label with no price is not
+    // drawn at all, and one whose candle has scrolled off the edge is a
+    // stranded name with nothing under it
+    if (d.price_from == null) return;
     let x = xOf(d.t_from);
-    if (x == null) x = rightEdge - 60;
-    const text = d.label || shortName(d);
-    if (!text) return;
+    if (x == null || x < 20 || x > rightEdge - 12) return;
+    const base = d.label || shortName(d);
+    if (!base) return;
+    const text = base + " " + Number(d.price_from).toFixed(a.digits);
+    // a break already tagged by its line does not get a second name at the
+    // same price
+    if (hitTags.some((t2) => t2.price != null && Math.abs(t2.price - d.price_from) < 1e-9)) return;
     if (nearPrice(y) && nearPriceLabels >= 2) return;
     ctx.font = "700 10px Cairo, system-ui, sans-serif";
     const tw = ctx.measureText(text).width + 4;
@@ -1967,11 +1975,14 @@ function drawUserLayer(xOf, yOf, rightEdge) {
           ctx.fillRect(xl, Math.min(ye, ys), Math.max(40, rightEdge - xl), Math.abs(ys - ye));
           ctx.fillStyle = rgba(markupInk(), 0.10);
           ctx.fillRect(xl, Math.min(ye, yt), Math.max(40, rightEdge - xl), Math.abs(yt - ye));
-          [[ye, "دخول", markupInk(), []], [ys, "استوب", markupInk(), [4, 3]], [yt, "هدف", markupInk(), [1, 3]]].forEach(([y, label, c2, dash]) => {
+          [[d.p1, "دخول", markupInk(), []], [d.p2, "استوب", markupInk(), [4, 3]], [target, "هدف", markupInk(), [1, 3]]].forEach(([price, label, c2, dash]) => {
+            const y = yOf(price);
+            if (y == null) return;
             ctx.strokeStyle = c2; ctx.lineWidth = 1.4; ctx.setLineDash(dash);
             ctx.beginPath(); ctx.moveTo(xl, y); ctx.lineTo(rightEdge, y); ctx.stroke();
             ctx.fillStyle = c2; ctx.textAlign = "right";
-            ctx.fillText(label, rightEdge - 4, y - 3);
+            // every line keeps its own number, even the ones he drew by hand
+            ctx.fillText(`${label} ${Number(price).toFixed(dg)}`, rightEdge - 4, y - 3);
           });
           ctx.setLineDash([]);
           const lots = d.lots || 0.01;
