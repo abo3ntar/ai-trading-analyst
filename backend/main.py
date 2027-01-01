@@ -318,7 +318,7 @@ def _walk_prune(a: Dict[str, Any], is_entry: bool) -> Dict[str, Any]:
     brk = [d for d in drawings if d.get("module") == "structure"
            and d.get("kind") in ("level", "trendline") and d.get("subtype") in ("bos", "choch")]
     brk.sort(key=lambda d: (d.get("t_to") or d.get("t_from") or 0), reverse=True)
-    keep.extend(brk[:6] if tf == "1h" else brk[:4])
+    keep.extend(brk[:12] if tf == "1h" else brk[:8])
     # a breaker or a mitigation block is still "the strong block" on that frame
     pick(["ob", "breaker", "mitigation"], n=2 if tf == "1h" else 1)
     pick(["po"])

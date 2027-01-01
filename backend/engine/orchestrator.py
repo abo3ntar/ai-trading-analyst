@@ -189,7 +189,21 @@ def analyze(symbol: str, display_ar: str, tf: str, data: Dict[str, List[Candle]]
         # the same events as horizontal lines at the broken level, so the break is
         # visible on the chart and not only named in the note
         lines = []
-        for ev in (internal["events"][-6:] + external["events"][-4:]):
+        # every break that happened inside the candles on screen, not only the
+        # newest six: a chart that shows two weeks of waves must label those
+        # waves, otherwise the BOS names stop where the history stops
+        window_start = candles[-chart_limit]["t"] if len(candles) > chart_limit else candles[0]["t"]
+        def spread(events, cap):
+            # the newest sixteen all sit at the right edge; the labels have to
+            # spread across the waves that are actually on screen
+            items = [e for e in events if int(e["t"]) >= int(window_start)]
+            if len(items) <= cap:
+                return items
+            step = len(items) / float(cap)
+            return [items[min(len(items) - 1, int(i * step))] for i in range(cap)]
+
+        shown_events = spread(internal["events"], 14) + spread(external["events"], 6)
+        for ev in shown_events:
             # a break is a diagonal from the swing that was broken to the candle
             # that broke it, the way a hand draws it: not a horizontal level
             lines.append({
@@ -504,7 +518,11 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
     for d in sorted(keep, key=lambda x: (0 if x.get("kind") in ("level", "trendline") else 1,
                                          -(x.get("t_from") or 0))):
         if d.get("kind") in ("level", "label", "trendline") and d.get("subtype") in ("bos", "choch"):
-            key = (d["subtype"], round(float(d.get("price_from") or 0), 3), d.get("direction"))
+            # a tag at the same price is one tag; a drawn break is one event, so
+            # its own time is part of its identity. Two waves can break the same
+            # level twice, and both of them happened.
+            key = (d["subtype"], round(float(d.get("price_from") or 0), 3), d.get("direction"),
+                   d.get("t_to") if d.get("kind") != "label" else None)
             if key in seen:
                 continue
             seen.add(key)
@@ -531,9 +549,11 @@ def finalize(drawings: List[Dict[str, Any]], price: float, last_t: int) -> List[
 
     # break diagonals are unique drawings: cap them by recency, never fold them by price
     diag = [d for d in deduped if d.get("kind") == "trendline" and d.get("subtype") in ("bos", "choch")]
-    if len(diag) > 3:
+    # every wave keeps its break: the reference labels BOS and CHoCH along the
+    # whole structure, not only on the last three candles
+    if len(diag) > 12:
         diag.sort(key=lambda d: d.get("t_to") or d.get("t_from") or 0, reverse=True)
-        drop = set(id(x) for x in diag[3:])
+        drop = set(id(x) for x in diag[12:])
         deduped = [d for d in deduped if id(d) not in drop]
     # the same break caught on two swings is one break: fold repeats inside a hair of each other
     seen_break = []
