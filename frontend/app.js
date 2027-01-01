@@ -2152,3 +2152,22 @@ window.addEventListener("load", () => {
 });
 
 boot();
+
+/* a debug hook, only on ?debug=1: the chart state is module-scoped, so a probe
+   needs one door into it to answer why a drawing is not on screen */
+if (new URLSearchParams(location.search).get("debug") === "1") {
+  window.__dbg = () => {
+    const a = state.analysis || {};
+    const ds = a.drawings || [];
+    const byKind = {};
+    ds.forEach((d) => { const k = d.kind + "/" + (d.subtype || "-") + "/" + (d.module || "-"); byKind[k] = (byKind[k] || 0) + 1; });
+    return {
+      tf: a.tf, drawings: ds.length, byKind,
+      hiddenModules: Array.from(state.hiddenModules || []),
+      hiddenDrawings: (state.hiddenDrawings && state.hiddenDrawings.size) || 0,
+      lastCandle: ((a.candles || []).slice(-1)[0] || {}).t,
+      breaks: ds.filter((d) => d.subtype === "bos" || d.subtype === "choch").slice(-4)
+        .map((d) => ({ kind: d.kind, minor: !!d.minor, status: d.status, t_from: d.t_from, t_to: d.t_to, price: d.price_from })),
+    };
+  };
+}
