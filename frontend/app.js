@@ -203,6 +203,10 @@ function importantZoneIds(items, price, env) {
     .sort((x, y) => {
       if (!anyOnScreen) return Math.abs(zoneMid(x) - price) - Math.abs(zoneMid(y) - price);
       const ox = onScreen(x) ? 0 : 1, oy = onScreen(y) ? 0 : 1;
+      // a block reads as a block; a gap is a sliver of a few points and reads
+      // as a line, so the blocks get the first slots
+      const bx = x.module === "orderblocks" ? 0 : 1, by = y.module === "orderblocks" ? 0 : 1;
+      if (bx !== by) return bx - by;
       if (ox !== oy) return ox - oy;
       return Math.abs(zoneMid(x) - price) - Math.abs(zoneMid(y) - price);
     })
